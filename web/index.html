@@ -155,6 +155,19 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .opt[aria-checked="true"] b{color:var(--lead)}
 .opt[aria-checked="true"] .led{background:var(--lead); box-shadow:0 0 9px var(--lead)}
 
+.libgrp{overflow-y:auto; scrollbar-width:none}
+.libgrp::-webkit-scrollbar{display:none}
+.opts.lib{flex:none; grid-auto-rows:56px}
+.libempty,.libhint{margin:0; font-size:13px; line-height:1.45; color:var(--mute)}
+.libbar{flex:none; display:flex; flex-direction:column; gap:6px}
+.librow{display:flex; align-items:center; gap:6px}
+.librow .lbl{margin-right:2px}
+.mini{flex:1; height:36px; border-radius:10px; font-size:12.5px; font-weight:600}
+.mini.padpick{font-family:var(--font-display); font-size:13px}
+.mini.go{flex:none; padding:0 18px; background:var(--lead); border-color:var(--lead); color:var(--ink)}
+.mini.warn{background:var(--live); border-color:var(--live); color:#1b0707}
+.librow input{flex:1; min-width:0; height:36px; padding:0 10px; border-radius:10px; border:1px solid var(--lead); background:#100d17; color:var(--text); font:inherit; font-size:14px; -webkit-user-select:text; user-select:text}
+
 /* playing surface */
 .surface{flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 88px; gap:8px}
 .left{display:flex; flex-direction:column; gap:6px; min-width:0; min-height:0}
@@ -272,11 +285,11 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
   <section class="surface" aria-label="Playing surface">
     <div class="left">
       <div class="bank-head">
-        <span class="lbl">Sample pads</span>
         <div class="bank-actions">
           <button id="rec" class="rec cap"><i></i><span id="rec-text">Record</span></button>
           <label class="load cap" for="file">Load file<input type="file" id="file" accept="audio/*" class="vh"></label>
         </div>
+        <button id="mine" class="load cap" aria-haspopup="dialog">My sounds</button>
       </div>
       <div class="bank" id="bank"></div>
       <div class="oct" role="group" aria-label="Octave">
@@ -580,15 +593,27 @@ const padStore = (() => {
   let db = null;
   const open = () => db || (db = new Promise((res, rej) => {
     try {
-      const r = indexedDB.open('slidekick', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('pads');
+      const r = indexedDB.open('slidekick', 2);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        if (!d.objectStoreNames.contains('pads')) d.createObjectStore('pads');
+        if (!d.objectStoreNames.contains('lib')) d.createObjectStore('lib', {autoIncrement:true});   /* every sound you have recorded or loaded */
+      };
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     } catch (e) { rej(e); }
   }));
   const key = i => 'slidekick-pad-' + i;
   const pack = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
   const unpack = s => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+  const run = (mode, work) => open().then(d => new Promise((res, rej) => {
+    const tx = d.transaction('lib', mode); let out; work(tx.objectStore('lib'), v => { out = v; });
+    tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+  }));
   return {
+    libAdd(rec){ return run('readwrite', (s, set) => { const q = s.add(rec); q.onsuccess = () => set(q.result); }); },
+    libPut(id, rec){ return run('readwrite', s => { s.put(rec, id); }); },
+    libDel(id){ return run('readwrite', s => { s.delete(id); }); },
+    libAll(){ return run('readonly', (s, set) => { const rows = []; set(rows); const q = s.openCursor(); q.onsuccess = () => { const c = q.result; if (c){ rows.push(Object.assign({id:c.key}, c.value)); c.continue(); } }; }); },
     put(i, rec){
       return open().then(d => new Promise((res, rej) => {
         const tx = d.transaction('pads', 'readwrite'); tx.objectStore('pads').put(rec, i);
@@ -610,15 +635,34 @@ const padStore = (() => {
     }
   };
 })();
+const toPcm = data => { const pcm = new Int16Array(data.length); for (let k = 0; k < pcm.length; k++) pcm[k] = Math.max(-32768, Math.min(32767, Math.round(data[k] * 32767))); return pcm.buffer; };
+const fromPcm = buf => { const pcm = new Int16Array(buf), data = new Float32Array(pcm.length); for (let k = 0; k < pcm.length; k++) data[k] = pcm[k] / 32767; return data; };
+/* My sounds: the library behind the pads. If the device won't store it, it still works until the app closes. */
+const lib = {
+  items:null, temp:0,
+  load(){
+    if (this.items) return Promise.resolve(this.items);
+    return padStore.libAll().catch(() => []).then(rows => {
+      if (!this.items) this.items = rows.filter(r => r && r.pcm && r.sr > 3000).map(r => ({id:r.id, name:String(r.name || 'My sound').slice(0, 24), sr:r.sr, data:fromPcm(r.pcm)}));
+      return this.items;
+    });
+  },
+  add(name, data, sr){
+    return this.load().then(items => {
+      if (name === 'My sample'){ let n = items.length + 1; while (items.some(it => it.name === 'My sound ' + n)) n++; name = 'My sound ' + n; }
+      return padStore.libAdd({name, sr, pcm:toPcm(data), at:Date.now()}).catch(() => 'temp' + (++this.temp)).then(id => { const it = {id, name, sr, data}; items.push(it); return it; });
+    });
+  },
+  rename(it, name){ it.name = name; if (typeof it.id === 'number') padStore.libPut(it.id, {name, sr:it.sr, pcm:toPcm(it.data), at:Date.now()}).catch(() => {}); },
+  remove(it){ this.items.splice(this.items.indexOf(it), 1); if (typeof it.id === 'number') padStore.libDel(it.id).catch(() => {}); }
+};
 const saveTimers = {};
 let saveWarned = false;
 function savePad(i){
   clearTimeout(saveTimers[i]);
   saveTimers[i] = setTimeout(() => {
     const p = pads[i]; if (!p.data || p.example) return;
-    const pcm = new Int16Array(p.data.length);
-    for (let k = 0; k < pcm.length; k++) pcm[k] = Math.max(-32768, Math.min(32767, Math.round(p.data[k] * 32767)));
-    Promise.resolve().then(() => padStore.put(i, {name:p.name, sr:p.sr, pitch:p.pitch, manual:!!p.manual, tune:!!p.tune, follow:p.follow || 0, pcm:pcm.buffer}))
+    Promise.resolve().then(() => padStore.put(i, {name:p.name, sr:p.sr, pitch:p.pitch, manual:!!p.manual, tune:!!p.tune, follow:p.follow || 0, libId:p.libId, pcm:toPcm(p.data)}))
       .catch(() => { if (!saveWarned){ saveWarned = true; say('This phone would not save that sample. It stays until you close the app.', 6000); } });
   }, 250);
 }
@@ -628,13 +672,13 @@ function restorePads(){
     for (let i = 0; i < 4; i++){
       const r = recs[i];
       if (!r || !r.pcm || !(r.sr > 3000)) continue;
-      const pcm = new Int16Array(r.pcm); if (pcm.length < 512) continue;
-      const data = new Float32Array(pcm.length); for (let k = 0; k < pcm.length; k++) data[k] = pcm[k] / 32767;
-      const p = pads[i];
+      const data = fromPcm(r.pcm); if (data.length < 512) continue;
+      const p = pads[i]; p.libId = r.libId;
       p.name = String(r.name || 'My sample').slice(0, 24); p.data = data; p.sr = r.sr; p.example = false; p.shift = null; p.buf = null;
       p.pitch = typeof r.pitch === 'number' && isFinite(r.pitch) ? r.pitch : null; p.manual = !!r.manual;
       p.tune = !!r.tune && p.pitch != null; p.follow = r.follow === 1 || r.follow === 2 ? r.follow : 0;
       bufferPad(p); any = true;
+      if (p.libId == null) lib.add(p.name, p.data, p.sr).then(it => { p.libId = it.id; p.name = it.name; paintPads(); savePad(i); });   /* a pad saved before the library existed */
     }
     if (any){ paintPads(); paintSeq(); drawPads(); }
   }).catch(() => {});
@@ -1349,12 +1393,13 @@ function targetPad(){
   const p = pads[state.pad], empty = pads.findIndex(q => !q.data);
   return !p.data || !p.example || empty < 0 ? state.pad : empty;
 }
-function setPadSample(i, data, sr, name){
-  const p = pads[i]; state.pad = i;
+function setPadSample(i, data, sr, name, from){
+  const p = pads[i]; state.pad = i; p.libId = from ? from.id : null;
   p.data = data; p.sr = sr; p.name = name; p.example = false; p.manual = false; p.follow = 0; p.shift = null;
   if (tuning === i) tuning = -1;
   p.pitch = detectPitch(data, sr); p.tune = p.pitch != null;
   bufferPad(p); paintPads(); paintSeq(); drawWave(padEls[i].cv, data); savePad(i);
+  if (!from) lib.add(name, data, sr).then(it => { if (p.data !== data) return; p.libId = it.id; p.name = it.name; paintPads(); savePad(i); });
   say('Pad ' + PAD_IDS[i] + ': ' + (p.pitch == null ? 'saved, no clear note in it. Tap Tuning off under it for more' : 'saved, heard ' + noteName(Math.round(p.pitch), state.scale) + ', nudged into key'));
 }
 
@@ -1395,6 +1440,7 @@ $('src').addEventListener('click', () => {
 });
 $('kit').addEventListener('click', () => openSheet('kit'));
 $('undo').addEventListener('click', undo);
+$('mine').addEventListener('click', openLib);
 $('help').addEventListener('click', () => (sheetKind === 'help' ? closeSheet() : openSheet('help')));
 
 /* ---------- the guide: short answers to what a newcomer asks ---------- */
@@ -1405,6 +1451,7 @@ const GUIDE = [
   ['Change the bass notes', 'Pick Bass, tap a square, then use the slider to choose its note. Tap the square again when done. While a square is selected, "Remove step" clears it.'],
   ['Change speed, drum kit, synth sound or key', 'Open the Sound tab. Tempo is the speed. Drum kit and Synth tone open a list where a tap plays each one. Scale changes the key.'],
   ['Record my own sound', 'Tap Record and make a sound, up to 3 seconds, then tap Stop. Or tap Load file to pick one from your phone. It goes to an empty pad, or to the pad you picked if that one is already yours.'],
+  ['Find a sound I recorded before', 'Tap My sounds above the pads. Every sound you have recorded or loaded is there. Tap one to hear it, then tap A, B, C or D to put it on that pad. You can rename or delete sounds there too.'],
   ['Play my sound like an instrument', 'Tap "Slider plays" above the slider until it names your pad. Now the slider plays your sound at each note. Tap it again to go back to the synth.'],
   ['The tuning button under each pad', 'Tuning off plays the sound as recorded. In key nudges it to the closest note that fits. Follows bass moves it to whatever bass note is playing. Harmony plays a note above the bass. If no note was heard in your sound, one more tap lets you set its note by ear with the slider.'],
   ['Put my sound in the beat', 'On the Steps tab pick Samples. Tap the pad you want below, then tap a square. Use the slider if you want that hit on a different note.'],
@@ -1413,7 +1460,7 @@ const GUIDE = [
   ['Start a track over', 'On the Steps tab pick the track, then tap "Clear" on the right.'],
   ['Undo a mistake', 'Tap the curved arrow next to the question mark. It steps back through your changes to the beats and the song, one at a time.'],
   ['What the display shows', 'The octave, the notes on the slider with the one you are playing lit up, and a line with the key, speed and note range. Messages and tips appear on that line too.'],
-  ['Is my work saved?', 'Yes. Your patterns, song, settings and your own recorded sounds are all saved on this phone.']
+  ['Is my work saved?', 'Yes. Your patterns, song, settings and every sound you record or load are saved on this phone.']
 ];
 
 /* ---------- picker: one sheet for drum kits and synth tones; a tap chooses and plays a preview ---------- */
@@ -1439,6 +1486,7 @@ function drawSheet(){
   const fall = t => Math.exp(-t * 5);
   for (const tile of sheetTiles){
     const c = sizeCanvas(tile.cv); if (!c) continue;
+    if (sheetKind === 'lib'){ const it = lib.items.find(x => x.id === tile.i); if (it) bars(c, it.data, 6 * c.dpr, c.w - 12 * c.dpr, css('--pads')); continue; }
     if (sheetKind === 'kit'){
       const k = KITS[tile.i], third = c.w / 3;
       ['kick','snare','hat'].forEach((part, n) => {
@@ -1457,7 +1505,7 @@ function drawSheet(){
   }
 }
 function paintSheet(){
-  const cur = sheetKind === 'kit' ? state.kit : state.tone;
+  const cur = sheetKind === 'kit' ? state.kit : sheetKind === 'lib' ? libSel : state.tone;
   sheetTiles.forEach(t => t.b.setAttribute('aria-checked', t.i === cur));
 }
 function previewKit(){
@@ -1530,6 +1578,74 @@ function openSheet(kind){
   /* load everything on the list so each tile can show its sound and play at once */
   if (kind === 'kit') KITS.forEach(k => loadKit(k).then(drawSheet));
   else TONES.forEach(t => { if (t.file) want(t.file).then(drawSheet); });
+}
+/* My sounds: tap a sound to hear it, then put it on a pad, rename it or delete it */
+let libSel = null, libMode = '';
+function libItem(){ return lib.items && lib.items.find(x => x.id === libSel); }
+function buildLib(){
+  const body = $('sheet-body'); body.textContent = ''; sheetTiles = [];
+  const items = lib.items || [];
+  const sec = document.createElement('div'); sec.className = 'grp libgrp';
+  if (!items.length){
+    const p = document.createElement('p'); p.className = 'libempty';
+    p.textContent = 'Nothing here yet. Every sound you record or load is kept here, so you can bring it back any time.';
+    sec.appendChild(p);
+  } else {
+    const grid = document.createElement('div'); grid.className = 'opts lib'; grid.setAttribute('role', 'radiogroup');
+    for (const it of items.slice().reverse()){          /* newest first */
+      const b = document.createElement('button'); b.className = 'opt cap'; b.setAttribute('role', 'radio');
+      const cv = document.createElement('canvas'), led = document.createElement('span'), nm = document.createElement('b');
+      led.className = 'led'; nm.textContent = it.name; b.append(cv, led, nm);
+      b.addEventListener('click', () => {
+        libSel = it.id; libMode = ''; buzz(8); pop(b, 1.06, 140); paintSheet(); buildLibBar();
+        const buf = ac.createBuffer(1, it.data.length, it.sr); buf.getChannelData(0).set(it.data);
+        const s = ac.createBufferSource(); s.buffer = buf; s.connect(master); s.start();
+      });
+      grid.appendChild(b); sheetTiles.push({i:it.id, b, cv});
+    }
+    sec.appendChild(grid);
+  }
+  const bar = document.createElement('div'); bar.className = 'libbar'; bar.id = 'libbar';
+  body.append(sec, bar);
+  buildLibBar(); paintSheet(); requestAnimationFrame(drawSheet);
+}
+function buildLibBar(){
+  const bar = $('libbar'); if (!bar) return; bar.textContent = '';
+  const it = libItem();
+  const btn = (text, cls, fn) => { const b = document.createElement('button'); b.className = cls; b.textContent = text; b.addEventListener('click', fn); return b; };
+  if (!it){ if (lib.items && lib.items.length){ const p = document.createElement('p'); p.className = 'libhint'; p.textContent = 'Tap a sound to hear it. Then you can put it on a pad.'; bar.appendChild(p); } return; }
+  if (libMode === 'rename'){
+    const row = document.createElement('div'); row.className = 'librow';
+    const inp = document.createElement('input'); inp.id = 'lib-name'; inp.maxLength = 24; inp.value = it.name; inp.setAttribute('aria-label', 'Name for this sound');
+    const done = () => { const v = inp.value.trim(); if (v){ lib.rename(it, v); pads.forEach((p, i) => { if (p.libId === it.id){ p.name = v; savePad(i); } }); paintPads(); } libMode = ''; buildLib(); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') done(); e.stopPropagation(); });
+    row.append(inp, btn('Save', 'mini cap go', done)); bar.appendChild(row);
+    setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    return;
+  }
+  const row1 = document.createElement('div'); row1.className = 'librow';
+  const l = document.createElement('span'); l.className = 'lbl'; l.textContent = 'Put on pad'; row1.appendChild(l);
+  PAD_IDS.forEach((id, i) => row1.appendChild(btn(id, 'mini cap padpick', () => {
+    setPadSample(i, it.data, it.sr, it.name, it); buzz(10);
+    say('"' + it.name + '" is on pad ' + id);
+  })));
+  const row2 = document.createElement('div'); row2.className = 'librow';
+  row2.append(
+    btn('Rename', 'mini cap', () => { libMode = 'rename'; buildLibBar(); }),
+    btn(libMode === 'delete' ? 'Tap again to delete' : 'Delete', 'mini cap' + (libMode === 'delete' ? ' warn' : ''), () => {
+      if (libMode !== 'delete'){ libMode = 'delete'; buildLibBar(); return; }
+      pads.forEach((p, i) => { if (p.libId === it.id){ p.libId = -1; savePad(i); } });   /* -1: it was in the library and was taken out on purpose */
+      lib.remove(it); libSel = null; libMode = ''; buzz(12); buildLib();
+    })
+  );
+  bar.append(row1, row2);
+}
+function openLib(){
+  audio(); sheetKind = 'lib'; libSel = null; libMode = '';
+  $('sheet-title').textContent = 'My sounds'; $('sheet-hint').textContent = '';
+  $('sheet-body').textContent = ''; sheetTiles = [];
+  const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
+  lib.load().then(() => { if (sheetKind === 'lib') buildLib(); });
 }
 function closeSheet(){
   if (!sheetKind) return;
