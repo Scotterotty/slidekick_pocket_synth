@@ -1733,7 +1733,7 @@ let recStop = 0, wasPlaying = false;
 function micOff(){
   if (window.SLIDEKICK_APP){ say('Mic is blocked. Allow it for Slidekick in Android settings.', 6000); return; }
   $('rec').hidden = true;
-  say('Mic unavailable here. Open in Chrome, or use Load.', 6000);
+  say('Mic unavailable here. Check the mic permission, or use Load file.', 6000);
 }
 function paintRec(){
   $('rec').classList.toggle('live', !!recorder);

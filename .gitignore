@@ -11,3 +11,5 @@ app/src/main/assets/
 *.jks
 *.keystore
 *.p12
+# made by tools/build_site.py
+_site/
