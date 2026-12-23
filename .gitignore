@@ -1,0 +1,13 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+# made by tools/build_assets.py at build time
+app/src/main/assets/
+# signing keys never belong in the repository: this one lives in the repository's secrets
+*.jks
+*.keystore
+*.p12

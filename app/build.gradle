@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Each GitHub Actions run gets a higher build number, so a newer APK can install over an older one.
+def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer
+// The signing key, unpacked by the workflow from the repository's secrets (see README).
+def keystorePath = System.getenv('SLIDEKICK_KEYSTORE')
+
+android {
+    namespace 'app.slidekick'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'app.slidekick'
+        minSdk 24
+        targetSdk 34
+        versionCode buildNumber
+        versionName "0.1.${buildNumber}"
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storeType 'pkcs12'
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS') ?: 'sidekick'
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD') ?: System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystorePath ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
