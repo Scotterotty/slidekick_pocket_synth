@@ -367,6 +367,38 @@ function detectPitch(d, sr){
   clear.sort((x, y) => x - y);
   return clear[clear.length >> 1];
 }
+/* Changes a sound's pitch by a ratio without changing how long it lasts.
+   It first stretches the sound in time by overlapping short slices, each placed where it lines up best
+   with the one before, then reads the stretched sound back faster or slower by the same ratio. */
+function wsolaShift(x, sr, ratio){
+  const n = x.length, F = 2 * Math.round(sr * 0.0125), H = F >> 1, tol = Math.round(sr * 0.01);
+  if (n < F * 3 || Math.abs(ratio - 1) < 0.002) return x.slice();
+  const m = Math.round(n * ratio), y = new Float32Array(m + F * 2), win = new Float32Array(F);
+  for (let i = 0; i < F; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / F);
+  for (let i = 0; i < F; i++) y[i] += x[i] * (i < H ? 1 : win[i]);
+  let prev = 0;
+  for (let k = 1; k * H < m; k++){
+    const ideal = Math.round(k * H / ratio), nat = prev + H;
+    const lo = Math.max(0, ideal - tol), hi = Math.min(n - F, ideal + tol);
+    let best = Math.max(0, Math.min(n - F, ideal));
+    if (hi >= lo && nat + H <= n){
+      let top = -Infinity;
+      for (let c = lo; c <= hi; c += 2){
+        let s = 0, e = 0;
+        for (let i = 0; i < H; i += 2){ const v = x[c + i]; s += v * x[nat + i]; e += v * v; }
+        const score = s / Math.sqrt(e + 1e-9);
+        if (score > top){ top = score; best = c; }
+      }
+    }
+    const o = k * H;
+    for (let i = 0; i < F; i++) y[o + i] += x[best + i] * win[i];
+    prev = best;
+  }
+  const out = new Float32Array(n), fade = Math.min(n >> 1, Math.round(sr * 0.005));
+  for (let j = 0; j < n; j++){ const pos = j * ratio, i = Math.floor(pos), f = pos - i; out[j] = y[i] + (y[i + 1] - y[i]) * f; }
+  for (let i = 0; i < fade; i++) out[n - 1 - i] *= i / fade;
+  return out;
+}
 /* Cuts silence off both ends, caps the length, and evens out the level. Null when it is all silence. */
 function trimSample(ch, sr){
   let peak = 0;
@@ -658,38 +690,92 @@ function bassNote(t, hz, dur){
   o1.connect(f); o2.connect(f); f.connect(g); g.connect(master);
   o1.start(t); o2.start(t); o1.stop(t + dur + 0.35); o2.stop(t + dur + 0.35);
 }
-/* a tuned pad plays shifted to the closest note of the scale; an untuned one plays as recorded */
-function padRate(p){
-  if (!p.tune || p.pitch == null) return 1;
-  return Math.pow(2, (nearestInScale(p.pitch, state.scale) - p.pitch) / 12);
+/* ---------- pad pitch: shifted without changing length ---------- */
+/* how many semitones a tuned pad moves to reach the closest note of the scale; an untuned one stays put */
+function padSemis0(p){
+  if (!p.tune || p.pitch == null) return 0;
+  return nearestInScale(p.pitch, state.scale) - p.pitch;
 }
 /* the pad's own pitch, moved by whole octaves to sit near the middle of octave 4 */
 function padRef(p){ return p.pitch + 12 * Math.round((66 - p.pitch) / 12); }
-/* a step can carry its own note (a position on the strip); without one the pad plays at its own pitch */
 /* the bass note sounding at a step: the latest bass step at or before it, looking back around the bar */
 function bassAt(T, i){
   for (let k = 0; k < 16; k++){ const v = T.bass[(i - k + 16) % 16]; if (v >= 0) return v; }
   return -1;
 }
-/* How fast a pad plays. A step's own note wins. A pad set to follow takes the bass note (or a third above it):
-   a pitched pad lands on that note, an unpitched one just shifts up or down by the same interval. */
-function padSpeed(p, deg, bass){
-  if (deg >= 0 && p.pitch != null) return Math.pow(2, (midiFor(deg, state.backOct, state.scale) - padRef(p)) / 12);
+/* How far a pad's pitch moves, in semitones. A step's own note wins. A pad set to follow takes the bass note
+   (or a third above it): a pitched pad lands on that note, an unpitched one moves by the same interval. */
+function padSemis(p, deg, bass){
+  if (deg >= 0 && p.pitch != null) return midiFor(deg, state.backOct, state.scale) - padRef(p);
   if (p.follow && bass >= 0){
     const d = bass + (p.follow === 2 ? 2 : 0);
-    if (p.pitch != null) return Math.pow(2, (midiFor(d, state.backOct, state.scale) - padRef(p)) / 12);
+    if (p.pitch != null) return midiFor(d, state.backOct, state.scale) - padRef(p);
     let semis = midiFor(d, 4, state.scale) - midiFor(0, 4, state.scale);
     while (semis > 7) semis -= 12;
-    return Math.pow(2, semis / 12);
+    return semis;
   }
-  return padRate(p);
+  return padSemis0(p);
+}
+/* The shifting runs in a background worker so the beat never stutters. Results are kept per pad and shift. */
+let shifter = null, shiftSeq = 0;
+const shiftJobs = new Map();
+function shiftWork(data, sr, ratio){
+  return new Promise(resolve => {
+    if (shifter === null){
+      try {
+        const src = wsolaShift.toString() + ';onmessage=function(e){var m=e.data,o=wsolaShift(m.data,m.sr,m.ratio);postMessage({id:m.id,out:o},[o.buffer]);};';
+        shifter = new Worker(URL.createObjectURL(new Blob([src], {type:'text/javascript'})));
+        shifter.onmessage = e => { const done = shiftJobs.get(e.data.id); shiftJobs.delete(e.data.id); if (done) done(e.data.out); };
+        shifter.onerror = () => { shifter = false; shiftJobs.forEach(done => done(null)); shiftJobs.clear(); };
+      } catch (err) { shifter = false; }
+    }
+    if (shifter){ const id = ++shiftSeq; shiftJobs.set(id, resolve); shifter.postMessage({id, data, sr, ratio}); }
+    else setTimeout(() => resolve(wsolaShift(data, sr, ratio)), 0);   /* no worker here: do it between frames */
+  });
+}
+/* the pad's sound moved by this many semitones, or null while it is still being made */
+function shifted(p, semis){
+  const key = Math.round(semis * 20) / 20;
+  if (Math.abs(key) < 0.05) return p.buf;
+  if (!ac || !p.data || Math.abs(key) > 24) return null;
+  if (!p.shift) p.shift = new Map();
+  const hit = p.shift.get(key);
+  if (hit) return hit === 'wait' ? null : hit;
+  if (p.shift.size > 40){ for (const [k, v] of p.shift){ if (v !== 'wait'){ p.shift.delete(k); break; } } }
+  p.shift.set(key, 'wait');
+  const sound = p.data;
+  shiftWork(sound, p.sr, Math.pow(2, key / 12)).then(out => {
+    if (p.data !== sound || !p.shift) return;          /* the pad was re-recorded meanwhile */
+    if (!out){ p.shift.delete(key); return; }
+    const buf = ac.createBuffer(1, out.length, p.sr); buf.getChannelData(0).set(out);
+    p.shift.set(key, buf);
+  });
+  return null;
+}
+/* start the shifted sound if it is ready, otherwise fall back to changing speed for now */
+function padSource(p, semis){
+  const s = ac.createBufferSource(), ready = shifted(p, semis);
+  s.buffer = ready || p.buf;
+  if (!ready) s.playbackRate.value = Math.pow(2, semis / 12);
+  return s;
 }
 function playPad(i, t, deg, bass){
   const p = pads[i]; if (!p.buf) return;
-  const s = ac.createBufferSource(), g = ac.createGain();
-  s.buffer = p.buf; g.gain.value = 0.9;
-  s.playbackRate.value = padSpeed(p, deg, bass);
+  const s = padSource(p, padSemis(p, deg, bass)), g = ac.createGain();
+  g.gain.value = 0.9;
   s.connect(g); g.connect(master); s.start(t);
+}
+/* make every shift the pads are about to need, ahead of time */
+function warm(){
+  if (!ac) return;
+  const n = segCount();
+  pads.forEach((p, i) => {
+    if (!p.data) return;
+    shifted(p, padSemis0(p));
+    if (p.follow) for (let d = 0; d < n; d++) shifted(p, padSemis(p, -1, d));
+    for (const pat of state.patterns) pat.pads.forEach((v, s) => { if (v === i && pat.padNote[s] >= 0) shifted(p, padSemis(p, pat.padNote[s], -1)); });
+    if (state.src === 'pad' && state.pad === i && !state.glide) for (let d = 0; d < n; d++) shifted(p, 12 * Math.log2(leadPadRate(midiFor(d, state.oct, state.scale))));
+  });
 }
 function trackSound(id, i){
   audio(); const t = ac.currentTime + 0.01;
@@ -712,8 +798,10 @@ function leadPadRate(m){
 function startPadVoice(){
   const p = pads[state.pad], buf = state.src === 'pad' ? p.buf : sound(tone().file);
   if (!buf){ if (state.src === 'pad') say('Pad ' + PAD_IDS[state.pad] + ' is empty. Tap Sample to record into it.'); return; }
-  const s = ac.createBufferSource(), g = ac.createGain();
-  s.buffer = buf; s.playbackRate.value = leadPadRate(leadMidi); g.gain.value = 0.95;
+  const g = ac.createGain(); let s;
+  if (state.src === 'pad' && !state.glide) s = padSource(p, 12 * Math.log2(leadPadRate(leadMidi)));
+  else { s = ac.createBufferSource(); s.buffer = buf; s.playbackRate.value = leadPadRate(leadMidi); }
+  g.gain.value = 0.95;
   s.connect(g); g.connect(master); g.connect(echoIn); s.start();
   padVoice = {s, g};
 }
@@ -1045,7 +1133,7 @@ function paintSeq(){
   }
   $('src-lbl').textContent = edit >= 0 || tuning >= 0 ? 'Strip sets' : 'Strip plays';
   $('src-val').textContent = tuning >= 0 ? 'Pad ' + PAD_IDS[tuning] + ' note' : edit >= 0 ? 'Step ' + (edit + 1) : state.src === 'synth' ? 'Synth' : 'Pad ' + PAD_IDS[state.pad];
-  paintBench(); paintStatus();
+  paintBench(); paintStatus(); warm();
 }
 function drawWave(cv, data){
   const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
@@ -1146,7 +1234,7 @@ function setOct(o){
 }
 function setPadSample(i, data, sr, name){
   const p = pads[i];
-  p.data = data; p.sr = sr; p.name = name; p.example = false; p.manual = false; p.follow = 0;
+  p.data = data; p.sr = sr; p.name = name; p.example = false; p.manual = false; p.follow = 0; p.shift = null;
   if (tuning === i) tuning = -1;
   p.pitch = detectPitch(data, sr); p.tune = p.pitch != null;
   bufferPad(p); paintPads(); paintSeq(); drawWave(padEls[i].cv, data);
@@ -1176,7 +1264,7 @@ $('scale').addEventListener('click', () => {
   retune(); paintTuning(); save();
 });
 $('tone').addEventListener('click', () => openSheet('tone'));
-$('glide').addEventListener('click', () => { state.glide = !state.glide; paintTuning(); save(); });
+$('glide').addEventListener('click', () => { state.glide = !state.glide; if (ac && gate) gateOff(); paintTuning(); save(); });
 $('haptics').addEventListener('click', () => { state.haptics = !state.haptics; buzz(12); paintTuning(); save(); });
 $('latch').addEventListener('click', () => { state.latch = !state.latch; if (!state.latch && ac) gateOff(); buzz(6); paintTuning(); });
 $('src').addEventListener('click', () => { if (ac) gateOff(); edit = -1; state.src = state.src === 'synth' ? 'pad' : 'synth'; buzz(6); paintSeq(); });
