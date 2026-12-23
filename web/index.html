@@ -80,9 +80,11 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .bench{flex:none; display:flex; flex-direction:column; gap:6px}
 .bench-bar{display:flex; align-items:center; justify-content:space-between; gap:8px; height:30px}
 .seg{display:flex; height:30px; padding:3px; gap:2px; border-radius:10px; background:#100d17; border:1px solid var(--line)}
-.seg button{padding:0 13px; border-radius:7px; font-size:12px; font-weight:600; color:var(--mute); transition:background .12s, color .12s}
+.seg button{padding:0 10px; border-radius:7px; font-size:12px; font-weight:600; color:var(--mute); transition:background .12s, color .12s}
 .seg button[aria-selected="true"]{background:var(--raise); color:var(--text); box-shadow:var(--hi)}
-.bench-acts{display:flex; align-items:center; gap:10px; min-width:0}
+.bench-acts{display:flex; align-items:center; gap:6px; min-width:0}
+.help:disabled{opacity:.35; cursor:default}
+#undo{font-family:var(--font-body); font-size:17px; color:var(--text)}
 .help{flex:none; width:30px; height:30px; border-radius:50%; font-family:var(--font-display); font-size:13px; font-weight:700; color:var(--lead)}
 .guide{display:flex; flex-direction:column; gap:6px}
 .guide details{border-radius:10px; background:var(--panel); border:1px solid var(--line)}
@@ -243,7 +245,7 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
         <button role="tab" id="tab-view-chain" data-view="chain">Song</button>
         <button role="tab" id="tab-view-sound" data-view="sound">Sound</button>
       </div>
-      <div class="bench-acts"><button id="act" class="link"></button><button id="help" class="help cap" aria-label="How do I? Open the guide">?</button></div>
+      <div class="bench-acts"><button id="act" class="link"></button><button id="undo" class="help cap" aria-label="Undo" disabled>↶</button><button id="help" class="help cap" aria-label="How do I? Open the guide">?</button></div>
     </div>
     <div class="panel steps-view" id="view-steps">
       <div class="tabs" role="tablist" id="tabs"></div>
@@ -570,6 +572,95 @@ const pads = [
   makePad('Door knock', exKnock(SR), SR, true),
   makePad('Empty', null, SR, false)
 ];
+
+/* ---------- your own samples are kept on this device ----------
+   Each recorded or loaded pad is stored with its tuning. The browser's database is tried first,
+   with plain storage as the fallback. Example pads are never stored. */
+const padStore = (() => {
+  let db = null;
+  const open = () => db || (db = new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open('slidekick', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('pads');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    } catch (e) { rej(e); }
+  }));
+  const key = i => 'slidekick-pad-' + i;
+  const pack = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  const unpack = s => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+  return {
+    put(i, rec){
+      return open().then(d => new Promise((res, rej) => {
+        const tx = d.transaction('pads', 'readwrite'); tx.objectStore('pads').put(rec, i);
+        tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+      })).catch(() => { localStorage.setItem(key(i), JSON.stringify(Object.assign({}, rec, {pcm:pack(rec.pcm)}))); });
+    },
+    all(){
+      return open().then(d => new Promise((res, rej) => {
+        const out = {}, rq = d.transaction('pads').objectStore('pads').openCursor();
+        rq.onsuccess = () => { const c = rq.result; if (c){ out[c.key] = c.value; c.continue(); } else res(out); };
+        rq.onerror = () => rej(rq.error);
+      })).catch(() => ({})).then(out => {
+        for (let i = 0; i < 4; i++){
+          if (out[i]) continue;
+          try { const s = JSON.parse(localStorage.getItem(key(i)) || 'null'); if (s && s.pcm){ s.pcm = unpack(s.pcm); out[i] = s; } } catch (e) {}
+        }
+        return out;
+      });
+    }
+  };
+})();
+const saveTimers = {};
+let saveWarned = false;
+function savePad(i){
+  clearTimeout(saveTimers[i]);
+  saveTimers[i] = setTimeout(() => {
+    const p = pads[i]; if (!p.data || p.example) return;
+    const pcm = new Int16Array(p.data.length);
+    for (let k = 0; k < pcm.length; k++) pcm[k] = Math.max(-32768, Math.min(32767, Math.round(p.data[k] * 32767)));
+    Promise.resolve().then(() => padStore.put(i, {name:p.name, sr:p.sr, pitch:p.pitch, manual:!!p.manual, tune:!!p.tune, follow:p.follow || 0, pcm:pcm.buffer}))
+      .catch(() => { if (!saveWarned){ saveWarned = true; say('This phone would not save that sample. It stays until you close the app.', 6000); } });
+  }, 250);
+}
+function restorePads(){
+  padStore.all().then(recs => {
+    let any = false;
+    for (let i = 0; i < 4; i++){
+      const r = recs[i];
+      if (!r || !r.pcm || !(r.sr > 3000)) continue;
+      const pcm = new Int16Array(r.pcm); if (pcm.length < 512) continue;
+      const data = new Float32Array(pcm.length); for (let k = 0; k < pcm.length; k++) data[k] = pcm[k] / 32767;
+      const p = pads[i];
+      p.name = String(r.name || 'My sample').slice(0, 24); p.data = data; p.sr = r.sr; p.example = false; p.shift = null; p.buf = null;
+      p.pitch = typeof r.pitch === 'number' && isFinite(r.pitch) ? r.pitch : null; p.manual = !!r.manual;
+      p.tune = !!r.tune && p.pitch != null; p.follow = r.follow === 1 || r.follow === 2 ? r.follow : 0;
+      bufferPad(p); any = true;
+    }
+    if (any){ paintPads(); paintSeq(); drawPads(); }
+  }).catch(() => {});
+}
+
+/* ---------- undo: steps back through changes to the patterns and the song ---------- */
+const undoStack = [];
+let undoTag = '';
+function mark(tag){
+  if (tag && tag === undoTag) return;          /* one entry for a whole slide of the slider */
+  undoTag = tag || '';
+  const snap = JSON.stringify({patterns:state.patterns, chain:state.chain});
+  if (undoStack[undoStack.length - 1] === snap) return;
+  undoStack.push(snap); if (undoStack.length > 40) undoStack.shift();
+  paintUndo();
+}
+function undo(){
+  const now = JSON.stringify({patterns:state.patterns, chain:state.chain});
+  let snap = undoStack.pop();
+  while (snap === now && undoStack.length) snap = undoStack.pop();
+  if (!snap || snap === now){ paintUndo(); return; }
+  const s = JSON.parse(snap);
+  state.patterns = s.patterns; state.chain = s.chain; edit = -1; undoTag = ''; chainPos = -1;
+  buzz(8); paintSeq(); paintBar(); paintChain(); paintUndo(); save(); say('Undone');
+}
+function paintUndo(){ $('undo').disabled = !undoStack.length; }
 
 /* ---------- audio ---------- */
 let ac = null, master, noiseBuf, lead, echoIn, dustIn = null, analyser = null, scopeBuf = null;
@@ -960,7 +1051,7 @@ for (let i = 0; i < 4; i++){
   const b = document.createElement('button'); b.className = 'pat cap'; b.id = 'pat-' + i; b.textContent = i + 1;
   b.setAttribute('aria-label', 'Pattern ' + (i + 1));
   b.addEventListener('click', () => {
-    if (copyArmed && i !== state.pat){ state.patterns[i] = JSON.parse(JSON.stringify(state.patterns[state.pat])); say('Pattern ' + (state.pat + 1) + ' copied to ' + (i + 1)); }
+    if (copyArmed && i !== state.pat){ mark(); state.patterns[i] = JSON.parse(JSON.stringify(state.patterns[state.pat])); say('Pattern ' + (state.pat + 1) + ' copied to ' + (i + 1)); }
     copyArmed = false; state.pat = i; edit = -1; buzz(6); pop(b, 1.08);
     paintSeq(); paintBar(); paintChain(); save();
   });
@@ -1011,7 +1102,7 @@ pads.forEach((p, i) => {
     } else if (!p.tune){ p.tune = true; p.follow = 0; say(id + ' is nudged into key'); }
     else if (p.follow < 2){ p.follow++; say(p.follow === 1 ? id + ' plays the bass note of the moment' : id + ' plays a third above the bass'); }
     else { p.tune = false; p.follow = 0; say(id + ' plays as recorded'); }
-    paintPads(); paintSeq();
+    paintPads(); paintSeq(); savePad(i);
     if (tuning < 0){ audio(); playPad(i, ac.currentTime + 0.01, -1, playing ? bassAt(state.tracks, Math.max(0, shown)) : -1); }
   });
   cell.append(b, tn); $('bank').appendChild(cell);
@@ -1050,13 +1141,13 @@ function paintChain(){
     const b = document.createElement('button');
     b.className = 'cc cap' + (playing && state.chainOn && i === chainPos ? ' now' : ''); b.textContent = p + 1;
     b.setAttribute('aria-label', 'Remove pattern ' + (p + 1) + ' at position ' + (i + 1));
-    b.addEventListener('click', () => { state.chain.splice(i, 1); if (chainPos >= state.chain.length) chainPos = -1; buzz(6); paintChain(); save(); });
+    b.addEventListener('click', () => { mark(); state.chain.splice(i, 1); if (chainPos >= state.chain.length) chainPos = -1; buzz(6); paintChain(); save(); });
     c.appendChild(b);
   });
   if (state.chain.length < 16){
     const a = document.createElement('button'); a.className = 'cc cap add'; a.id = 'chain-add'; a.textContent = '+' + (state.pat + 1);
     a.setAttribute('aria-label', 'Add pattern ' + (state.pat + 1) + ' to the chain');
-    a.addEventListener('click', () => { state.chain.push(state.pat); buzz(6); paintChain(); save(); });
+    a.addEventListener('click', () => { mark(); state.chain.push(state.pat); buzz(6); paintChain(); save(); });
     c.appendChild(a);
   }
 }
@@ -1194,6 +1285,7 @@ function auditionStep(i){
 function tapStep(i){
   const id = state.sel, T = state.tracks, d = T[id];
   tuning = -1;
+  if (!(d[i] >= 0 && (id === 'bass' || id === 'pads'))) mark();   /* selecting a filled step changes nothing */
   if (id === 'bass' || id === 'pads'){
     if (d[i] >= 0 && edit === i) edit = -1;
     else if (d[i] >= 0){
@@ -1217,11 +1309,12 @@ function tapStep(i){
 /* tuning by ear: the strip note becomes the note this pad counts as when it plays untouched */
 function applyTuning(idx){
   const p = pads[tuning];
-  p.pitch = midiFor(idx, state.oct, state.scale); p.manual = true; p.tune = true; p.follow = 0;
+  p.pitch = midiFor(idx, state.oct, state.scale); p.manual = true; p.tune = true; p.follow = 0; savePad(tuning);
   paintPads(); paintSeq();
 }
 function applyEdit(idx){
   const id = state.sel, T = state.tracks;
+  if ((id === 'bass' && T.bass[edit] !== idx) || (id === 'pads' && T.padNote[edit] !== idx && pads[T.pads[edit]].pitch != null)) mark('note' + state.pat + id + edit);
   if (id === 'bass'){
     if (T.bass[edit] === idx) return;
     T.bass[edit] = idx;
@@ -1261,7 +1354,7 @@ function setPadSample(i, data, sr, name){
   p.data = data; p.sr = sr; p.name = name; p.example = false; p.manual = false; p.follow = 0; p.shift = null;
   if (tuning === i) tuning = -1;
   p.pitch = detectPitch(data, sr); p.tune = p.pitch != null;
-  bufferPad(p); paintPads(); paintSeq(); drawWave(padEls[i].cv, data);
+  bufferPad(p); paintPads(); paintSeq(); drawWave(padEls[i].cv, data); savePad(i);
   say('Pad ' + PAD_IDS[i] + ': ' + (p.pitch == null ? 'saved, no clear note in it. Tap Tuning off under it for more' : 'saved, heard ' + noteName(Math.round(p.pitch), state.scale) + ', nudged into key'));
 }
 
@@ -1270,6 +1363,7 @@ $('chain-on').addEventListener('click', () => { state.chainOn = !state.chainOn; 
 document.querySelectorAll('#views button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 $('act').addEventListener('click', () => {
   if (view === 'steps'){
+    mark();
     if (edit >= 0){ const T = state.tracks; T[state.sel][edit] = -1; if (state.sel === 'pads') T.padNote[edit] = -1; edit = -1; save(); }
     else { const id = state.sel; state.tracks[id] = id === 'bass' || id === 'pads' ? sparse({}) : row([]); if (id === 'pads') state.tracks.padNote = sparse({}); save(); }
     paintSeq();
@@ -1300,6 +1394,7 @@ $('src').addEventListener('click', () => {
   say(state.src === 'synth' ? 'The slider plays the synth' : 'The slider plays pad ' + PAD_IDS[state.pad] + '. Touch it to play.');
 });
 $('kit').addEventListener('click', () => openSheet('kit'));
+$('undo').addEventListener('click', undo);
 $('help').addEventListener('click', () => (sheetKind === 'help' ? closeSheet() : openSheet('help')));
 
 /* ---------- the guide: short answers to what a newcomer asks ---------- */
@@ -1316,8 +1411,9 @@ const GUIDE = [
   ['What 1 2 3 4 are', 'Four patterns: four different beats you can keep. Tap a number to switch to it and edit it. To copy one, open the Song tab, tap "Copy pattern", then tap the number to paste into.'],
   ['Make a song', 'On the Song tab tap + to add the pattern picked up top, in the order you want. Tap a number in the list to remove it. Turn on Song next to the pattern numbers and press play: each pattern plays once, then the list repeats.'],
   ['Start a track over', 'On the Steps tab pick the track, then tap "Clear" on the right.'],
+  ['Undo a mistake', 'Tap the curved arrow next to the question mark. It steps back through your changes to the beats and the song, one at a time.'],
   ['What the display shows', 'The octave, the notes on the slider with the one you are playing lit up, and a line with the key, speed and note range. Messages and tips appear on that line too.'],
-  ['Is my work saved?', 'Your patterns, song and settings are saved on this phone. Recorded sounds are not saved yet, so they are gone when you close the app.']
+  ['Is my work saved?', 'Yes. Your patterns, song, settings and your own recorded sounds are all saved on this phone.']
 ];
 
 /* ---------- picker: one sheet for drum kits and synth tones; a tap chooses and plays a preview ---------- */
@@ -1576,7 +1672,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden){ if (
 window.addEventListener('resize', () => { drawPads(); sizeScope(); if (sheetKind) drawSheet(); });
 
 paintBar(); paintChain(); paintTuning(); drawPads(); sizeScope();
-loadKit(KITS[state.kit]); applyTone();
+loadKit(KITS[state.kit]); applyTone(); restorePads(); paintUndo();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawPads(); sizeScope(); });
 })();
 </script>
