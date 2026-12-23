@@ -518,7 +518,7 @@ function pop(el, scale, ms){
 /* sample pads: three example sounds and one empty slot */
 function makePad(name, data, sr, example){
   const pitch = data ? detectPitch(data, sr) : null;
-  return {name, data, sr, buf:null, pitch, tune:pitch != null, example};
+  return {name, data, sr, buf:null, pitch, tune:pitch != null, follow:0, manual:false, example};
 }
 const pads = [
   makePad('Bottle tap', exBottle(SR), SR, true),
@@ -666,11 +666,29 @@ function padRate(p){
 /* the pad's own pitch, moved by whole octaves to sit near the middle of octave 4 */
 function padRef(p){ return p.pitch + 12 * Math.round((66 - p.pitch) / 12); }
 /* a step can carry its own note (a position on the strip); without one the pad plays at its own pitch */
-function playPad(i, t, deg){
+/* the bass note sounding at a step: the latest bass step at or before it, looking back around the bar */
+function bassAt(T, i){
+  for (let k = 0; k < 16; k++){ const v = T.bass[(i - k + 16) % 16]; if (v >= 0) return v; }
+  return -1;
+}
+/* How fast a pad plays. A step's own note wins. A pad set to follow takes the bass note (or a third above it):
+   a pitched pad lands on that note, an unpitched one just shifts up or down by the same interval. */
+function padSpeed(p, deg, bass){
+  if (deg >= 0 && p.pitch != null) return Math.pow(2, (midiFor(deg, state.backOct, state.scale) - padRef(p)) / 12);
+  if (p.follow && bass >= 0){
+    const d = bass + (p.follow === 2 ? 2 : 0);
+    if (p.pitch != null) return Math.pow(2, (midiFor(d, state.backOct, state.scale) - padRef(p)) / 12);
+    let semis = midiFor(d, 4, state.scale) - midiFor(0, 4, state.scale);
+    while (semis > 7) semis -= 12;
+    return Math.pow(2, semis / 12);
+  }
+  return padRate(p);
+}
+function playPad(i, t, deg, bass){
   const p = pads[i]; if (!p.buf) return;
   const s = ac.createBufferSource(), g = ac.createGain();
   s.buffer = p.buf; g.gain.value = 0.9;
-  s.playbackRate.value = deg >= 0 && p.pitch != null ? Math.pow(2, (midiFor(deg, state.backOct, state.scale) - padRef(p)) / 12) : padRate(p);
+  s.playbackRate.value = padSpeed(p, deg, bass);
   s.connect(g); g.connect(master); s.start(t);
 }
 function trackSound(id, i){
@@ -771,7 +789,7 @@ function tick(){
     if (T.snare[i]) drum('snare', t);
     if (T.hat[i]) drum('hat', t);
     if (T.bass[i] >= 0) bassNote(t, mtof(midiFor(T.bass[i], bassOct(), state.scale)), len * 1.6);
-    if (T.pads[i] >= 0) playPad(T.pads[i], t, T.padNote[i]);
+    if (T.pads[i] >= 0) playPad(T.pads[i], t, T.padNote[i], bassAt(T, i));
     queue.push({i, t});
     nextTime += len; step = (step + 1) % 16;
   }
@@ -881,15 +899,20 @@ pads.forEach((p, i) => {
   b.addEventListener('pointerdown', e => { e.preventDefault(); hitPad(i); });
   b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); if (!e.repeat) hitPad(i); } });
   b.addEventListener('contextmenu', e => e.preventDefault());
+  /* the button under a pad steps through how it is pitched */
   tn.addEventListener('click', () => {
     if (!p.data) return;
     buzz(6);
-    if (p.pitch == null || p.manual){   /* no pitch was found: the strip sets this pad's note by ear */
-      tuning = tuning === i ? -1 : i;
-      if (tuning >= 0){ edit = -1; state.pad = i; }
-      paintPads(); paintSeq(); return;
-    }
-    p.tune = !p.tune; paintPads(); audio(); playPad(i, ac.currentTime + 0.01);
+    const id = 'Pad ' + PAD_IDS[i];
+    if (tuning === i){ tuning = -1; paintPads(); paintSeq(); return; }
+    if (p.pitch == null){               /* no pitch found: plain, follow, harmony, then set a note by ear */
+      if (p.follow < 2){ p.follow++; say(p.follow === 1 ? id + ' moves up and down with the bass line' : id + ' moves a third above the bass line'); }
+      else { p.follow = 0; tuning = i; edit = -1; state.pad = i; toast = ''; }
+    } else if (!p.tune){ p.tune = true; p.follow = 0; say(id + ' is tuned to the scale'); }
+    else if (p.follow < 2){ p.follow++; say(p.follow === 1 ? id + ' plays the bass note of the moment' : id + ' plays a third above the bass'); }
+    else { p.tune = false; p.follow = 0; say(id + ' plays as recorded'); }
+    paintPads(); paintSeq();
+    if (tuning < 0){ audio(); playPad(i, ac.currentTime + 0.01, -1, playing ? bassAt(state.tracks, Math.max(0, shown)) : -1); }
   });
   cell.append(b, tn); $('bank').appendChild(cell);
   padEls.push({b, cv, ex, nm, tn, tx});
@@ -1045,9 +1068,10 @@ function paintPads(){
     el.nm.textContent = p.name; el.ex.textContent = p.example ? 'example' : '';
     el.b.setAttribute('aria-label', 'Pad ' + PAD_IDS[i] + ', ' + p.name);
     el.tn.disabled = !p.data;
-    el.tn.setAttribute('aria-pressed', tuning === i || (p.pitch != null && p.tune));
-    el.tx.textContent = !p.data ? 'Tune' : tuning === i ? 'Done' : p.pitch == null ? 'Set note' : p.manual ? 'Note · ' + noteName(Math.round(p.pitch), state.scale)
-      : p.tune ? 'Tune · ' + noteName(nearestInScale(p.pitch, state.scale), state.scale) : 'Tune off';
+    el.tn.setAttribute('aria-pressed', tuning === i || p.follow > 0 || (p.pitch != null && p.tune));
+    el.tx.textContent = !p.data ? 'Tune' : tuning === i ? 'Done' : p.follow === 1 ? 'Follow' : p.follow === 2 ? 'Harmony'
+      : p.pitch == null ? 'Plain' : !p.tune ? 'Tune off' : p.manual ? 'Note · ' + noteName(Math.round(p.pitch), state.scale)
+      : 'Tune · ' + noteName(nearestInScale(p.pitch, state.scale), state.scale);
     el.tn.setAttribute('aria-label', 'Auto-tune pad ' + PAD_IDS[i]);
   });
 }
@@ -1086,7 +1110,7 @@ function tapStep(i){
 /* tuning by ear: the strip note becomes the note this pad counts as when it plays untouched */
 function applyTuning(idx){
   const p = pads[tuning];
-  p.pitch = midiFor(idx, state.oct, state.scale); p.manual = true; p.tune = true;
+  p.pitch = midiFor(idx, state.oct, state.scale); p.manual = true; p.tune = true; p.follow = 0;
   paintPads(); paintSeq();
 }
 function applyEdit(idx){
@@ -1098,7 +1122,7 @@ function applyEdit(idx){
   } else if (id === 'pads'){
     const pi = T.pads[edit], p = pads[pi];
     if (T.padNote[edit] === idx) return;
-    if (p.pitch == null){ say('Pad ' + PAD_IDS[pi] + ' has no note yet. Tap Set note under it.'); return; }
+    if (p.pitch == null){ say('Pad ' + PAD_IDS[pi] + ' has no note. Tap under it until it says Done.'); return; }
     T.padNote[edit] = idx;
     if (!playing){ audio(); playPad(pi, ac.currentTime + 0.01, idx); }
   } else return;
@@ -1110,7 +1134,7 @@ function hitPad(i){
   const was = state.pad; state.pad = i;
   const p = pads[i];
   buzz(10);
-  if (p.buf){ playPad(i, ac.currentTime); flash(padEls[i].b, 'hit', 110); pop(padEls[i].b, 1.04, 120); }
+  if (p.buf){ playPad(i, ac.currentTime, -1, playing ? bassAt(state.tracks, Math.max(0, shown)) : -1); flash(padEls[i].b, 'hit', 110); pop(padEls[i].b, 1.04, 120); }
   else say('Pad ' + PAD_IDS[i] + ' is empty. Tap Sample to record into it.');
   if (was !== i){ if (gate && state.src === 'pad'){ stopPadVoice(); startPadVoice(); } paintPads(); paintSeq(); }
 }
@@ -1122,11 +1146,11 @@ function setOct(o){
 }
 function setPadSample(i, data, sr, name){
   const p = pads[i];
-  p.data = data; p.sr = sr; p.name = name; p.example = false; p.manual = false;
+  p.data = data; p.sr = sr; p.name = name; p.example = false; p.manual = false; p.follow = 0;
   if (tuning === i) tuning = -1;
   p.pitch = detectPitch(data, sr); p.tune = p.pitch != null;
   bufferPad(p); paintPads(); paintSeq(); drawWave(padEls[i].cv, data);
-  say('Pad ' + PAD_IDS[i] + ': ' + (p.pitch == null ? 'no clear pitch. Tap Set note to tune it by ear' : 'heard ' + noteName(Math.round(p.pitch), state.scale) + ', tuned to the scale'));
+  say('Pad ' + PAD_IDS[i] + ': ' + (p.pitch == null ? 'no clear pitch. Tap the button under it for Follow' : 'heard ' + noteName(Math.round(p.pitch), state.scale) + ', tuned to the scale'));
 }
 
 $('play').addEventListener('click', () => { buzz(8); playing ? stop() : start(); });
