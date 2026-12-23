@@ -910,7 +910,10 @@ function playPad(i, t, deg, bass){
   const p = pads[i]; if (!p.buf) return;
   const s = padSource(p, padSemis(p, deg, bass)), g = ac.createGain();
   g.gain.value = 0.9;
-  s.connect(g); g.connect(master); s.start(t);
+  s.connect(g); g.connect(master);
+  /* a pad plays one voice: hitting it again cuts the sound still ringing and starts over */
+  if (p.voice){ try { p.voice.g.gain.setTargetAtTime(0, t, 0.004); p.voice.s.stop(t + 0.03); } catch (e) {} }
+  p.voice = {s, g}; s.start(t);
 }
 /* make every shift the pads are about to need, ahead of time */
 function warm(){
