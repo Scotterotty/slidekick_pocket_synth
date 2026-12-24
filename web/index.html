@@ -84,6 +84,25 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .seg button[aria-selected="true"]{background:var(--raise); color:var(--text); box-shadow:var(--hi)}
 .bench-acts{display:flex; align-items:center; gap:6px; min-width:0}
 .help:disabled{opacity:.35; cursor:default}
+@media (max-width:399px){
+  .bench-bar, .bench-acts{gap:4px !important}
+  .bench-bar .seg button{padding-left:6px !important; padding-right:6px !important; font-size:12px}
+  #genre{padding:0 6px !important}
+  #act{font-size:11px; white-space:nowrap}
+  .bench-acts .help{width:28px !important; min-width:28px}
+}
+#genre{height:32px; padding:0 9px; border-radius:10px; font-size:12px; font-weight:600; color:var(--text); white-space:nowrap}
+.gsum{margin:0; font-size:13px; line-height:1.35; opacity:.85}
+.genres{flex:1; min-height:0; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); grid-auto-rows:minmax(52px, 1fr); gap:6px}
+.genres button{border-radius:12px; font-size:14px; font-weight:600; padding:4px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px}
+.genres small{font-size:10px; font-weight:400; opacity:.7}
+.pickrows{flex:1; min-height:0; display:flex; flex-direction:column; justify-content:flex-start; gap:8px}
+.pickrow{display:flex; flex-direction:column; gap:4px; flex:1 1 0; max-height:74px}
+.pickrow .tonetabs{flex:1; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); grid-template-columns:none}
+.pickrow .tonetabs button{height:auto; min-height:34px}
+.gbar{flex:none; display:grid; grid-template-columns:1fr 2fr; gap:6px}
+.gbar button{height:44px; border-radius:12px; font-weight:700; font-size:14px}
+.gbar .go{color:var(--ink); background:var(--lead); border-color:var(--lead)}
 #undo{font-family:var(--font-body); font-size:17px; color:var(--text)}
 .help{flex:none; width:30px; height:30px; border-radius:50%; font-family:var(--font-display); font-size:13px; font-weight:700; color:var(--lead)}
 .choices{display:flex; flex-direction:column; gap:6px}
@@ -165,6 +184,9 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .tonetabs{flex:none; display:grid; grid-template-columns:repeat(3, 1fr); gap:6px}
 .tonetabs button{height:38px; border-radius:10px; font-size:13px; font-weight:600}
 .tonetabs button[aria-selected="true"]{color:var(--ink); background:var(--lead); border-color:var(--lead)}
+.tonetabs.two{grid-template-columns:repeat(2, 1fr)}
+.tonetabs.four{grid-template-columns:repeat(4, 1fr); gap:4px}
+.tonetabs.four button{font-size:12px; padding:0 2px; white-space:nowrap}
 .opts.lib{flex:none; grid-auto-rows:56px}
 .libempty,.libhint{margin:0; font-size:13px; line-height:1.45; color:var(--mute)}
 .libbar{flex:none; display:flex; flex-direction:column; gap:6px}
@@ -275,7 +297,7 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
         <button role="tab" id="tab-view-chain" data-view="chain">Song</button>
         <button role="tab" id="tab-view-sound" data-view="sound">Sound</button>
       </div>
-      <div class="bench-acts"><button id="act" class="link"></button><button id="undo" class="help cap" aria-label="Undo" disabled>↶</button><button id="help" class="help cap" aria-label="How do I? Open the guide">?</button></div>
+      <div class="bench-acts"><button id="act" class="link"></button><button id="genre" class="genre cap" aria-haspopup="dialog">Genre</button><button id="undo" class="help cap" aria-label="Undo" disabled>↶</button><button id="help" class="help cap" aria-label="How do I? Open the guide">?</button></div>
     </div>
     <div class="panel steps-view" id="view-steps">
       <div class="tabs" role="tablist" id="tabs"></div>
@@ -292,7 +314,7 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
       <button id="kit" class="chip cap pick" aria-haspopup="dialog"><span class="lbl">Drum kit</span><b id="kit-val"></b></button>
       <button id="scale" class="chip cap"><span class="lbl">Mood</span><b id="scale-val"></b></button>
       <button id="tone" class="chip cap pick" aria-haspopup="dialog"><span class="lbl">Synth sound</span><b id="tone-val"></b></button>
-      <button id="drop" class="chip cap"><span class="lbl">Bass</span><b id="drop-val"></b></button>
+      <button id="drop" class="chip cap pick" aria-haspopup="dialog"><span class="lbl">Bass sound</span><b id="drop-val"></b></button>
       <button id="follow" class="chip cap" aria-pressed="true"><span class="lbl">Octave − +</span><b id="follow-val"></b></button>
       <button id="glide" class="chip cap" aria-pressed="false"><span class="lbl">Bend notes</span><b id="glide-val"></b></button>
       <button id="swing" class="chip cap" aria-pressed="false"><span class="lbl">Bounce</span><b id="swing-val"></b></button>
@@ -516,7 +538,7 @@ const KITS = [
 /* Lead tones. osc: a plain oscillator. wave: one cycle from a public-domain WaveEdit bank, played as an oscillator.
    smp: a public-domain note from the Sonic Pi set, replayed faster or slower; ref is its measured pitch moved by whole octaves. */
 const TONES = [
-  {name:'Buzz',   kind:'osc', trim:-3.6, type:'sawtooth', cut:2600, gain:0.22, q:5},
+  {name:'Buzz',   kind:'osc', trim:-3.6, type:'sawtooth', cut:2600, gain:0.51, q:5},
   {name:'Hollow', kind:'osc', trim:-5.5, type:'square',   cut:1900, gain:0.17, q:3},
   {name:'Soft',   kind:'osc', trim:-7.9, type:'triangle', cut:5200, gain:0.42, q:1},
   {name:"Organ", kind:'wave', trim:-4.2, cut:5200, gain:0.2, q:1, data:'Ivom2/XDs7SEpwmmEJ+4kOeQbZdbmHydtJ81k++LvpLpl0Og36//tJq1zcJ5zoXQlNM+zWi5bbBNtP61Sr0vyGXG0sU/1Bzh++kN9p/18Omh6uTytfc3AwsN7QYTAroEpv2O8Q3mWswxroqgY5hnjz6Q2Y4vhBuFSpBZlCiYYZrDjAyA9oQ1jWaXUKpytFu0ur5dzAbRLNdE2BbJY761wQbEwMpw2qPhc+br+awNNxmgJtEq+CCyIEQrBzFCOZ5BpjlLL5wwei0UJGccoQf25/TVt80LxcfG/srBw1LCy8yL0b7URNt41SvMYdMs31/o7PgyBM8CcQnQFsQZmRmLFQUAgepz5kjmPOma9jz92vsfB6wX3yCrLOEzkyrHJE4rgC5AM7o9SjwMNUU5/zpUMhcqFBhq+KTj+NuS0m/Pv9Blxm6+ycYDz8fUWt8T3znVa9nT5mDyIAaZGWgemyVLNQY8Vz6oQfY2xyffKAUvrzNSQbFLmEu8VaVo1nIUe/9/SHOqZeRnsWvAb/B623szcc5vpXCnZ4Jf21GxM/4Zfg5kAlD7+f0d+QHz0/xWCCYNahUaFm0K/gkRFu4ezSs6OqY53TfCQg1KvkudT6NGzjJ4LIcvkzE/PXFKDEssUMhfImhObR1012xWYJFir2edaCtvRW8QYfBZiVh8S8I7aSU='},
@@ -538,8 +560,8 @@ const TONES = [
   /* hip-hop. Added at the end so saved choices keep their places. slide = how long the note takes to glide, vib = wobble in cents */
   {name:"G-funk whine", kind:'osc', hip:true, trim:-2, type:'sawtooth', cut:2100, gain:0.2, q:4, slide:0.07, vib:22},
   {name:"Rhodes keys", kind:'smp', hip:true, trim:-9, file:'tones/rhodes.wav', ref:62.05},
-  {name:"Upright bass", kind:'smp', hip:true, trim:-7.5, file:'tones/upright.wav', ref:60.04},
-  {name:"808 boom", kind:'smp', hip:true, trim:-7, file:'tones/sub808.wav', ref:60},
+  {name:"Upright bass", kind:'smp', hip:true, trim:-7.5, file:'tones/upright.wav', ref:60.04, root:48, ring:1.6},
+  {name:"808 boom", kind:'smp', hip:true, trim:-7, file:'tones/sub808.wav', ref:60, root:48, ring:2.6},
   {name:"Brass stab", kind:'smp', hip:true, trim:-11, file:'tones/brass.wav', ref:60},
   {name:"Orch hit", kind:'smp', hip:true, trim:-10.5, file:'tones/orch.wav', ref:60},
   {name:"Vibes", kind:'smp', hip:true, trim:-7.8, file:'tones/vibes.wav', ref:72}
@@ -562,8 +584,29 @@ const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: re
 const row = on => Array.from({length:16}, (_, i) => on.includes(i));
 const sparse = map => Array.from({length:16}, (_, i) => (i in map ? map[i] : -1));
 const pattern = (k, s, h, b, p) => ({kick:row(k), snare:row(s), hat:row(h), bass:sparse(b), pads:sparse(p), padNote:sparse({})});
+/* bass sounds. root = the MIDI note a recording plays at normal speed; ring = how long it lasts compared with the classic.
+   Saved by position, so add new ones at the end. */
+const BASSES = [
+  {name:'Classic', shape:'sawtooth'},
+  {name:'808 boom', file:'tones/sub808.wav', root:48, gain:0.429, ring:2.6},
+  {name:'Upright', file:'tones/upright.wav', root:48, gain:0.811, ring:1.6},
+  {name:'Deep sub', shape:'sine', osc:'sine', gain:0.505},
+  {name:'Chip', shape:'square', osc:'square', gain:0.256},
+  {name:'Voxy', file:'tones/voxy.wav', root:60.04, gain:1.645},
+  {name:'Woodsy', file:'tones/woodsy.wav', root:59.92, gain:1.826},
+  {name:'Thick', file:'tones/thick.wav', root:59.91, gain:2.12},
+  {name:'Trance', file:'tones/trance.wav', root:59.96, gain:1.608}
+];
+/* the bass can also use any synth sound: saved as 100 + its place in TONES */
+function bassDef(v){
+  if (v < 100) return BASSES[v];
+  const t = TONES[v - 100], fix = BASS_FIX[t.name] || 0, gain = 0.3 * Math.pow(10, fix / 20);
+  if (t.kind === 'smp') return {name:t.name, file:t.file, root:t.root || t.ref, gain, ring:t.ring || 1};
+  return {name:t.name, tone:t, gain};
+}
+const BASS_FIX = {"Buzz": 5.5, "Hollow": 1.6, "Soft": 6.1, "Organ": 4.4, "Bells": 8.6, "E. guitar": 6.5, "Mellow": 4.8, "Bowed": 8.7, "Voice": 6.3, "Acid": 6.2, "Bell": 10.7, "Ping": 9.9, "Piano": 20.2, "Glass hum": 22, "Harmonics": 26.0, "Voxy bass": 14.7, "Woodsy bass": 15.6, "Thick bass": 16.9, "Trance bass": 14.5, "G-funk whine": 5.6, "Rhodes keys": 7.5, "Upright bass": 8.6, "808 boom": 3.1, "Brass stab": 4.8, "Orch hit": 4.6, "Vibes": 8.9};   /* dB, measured */
 const state = {
-  bpm:104, oct:4, backOct:4, follow:true, scale:0, tone:0, glide:false, latch:false, haptics:true, swing:0,
+  bpm:104, oct:4, backOct:4, follow:true, scale:0, tone:0, bass:0, glide:false, latch:false, haptics:true, swing:0,
   src:'synth', sel:'kick', pad:0, idx:0, kit:1, bassDrop:1,
   pat:0, chain:[0,0,2,0,1], chainOn:false,
   patterns:[
@@ -583,8 +626,8 @@ let chainPos = -1, copyArmed = false;
 /* remembered per browser: patterns, chain and settings, never the recordings */
 const KEY = 'slidekick-v1';
 function save(){
-  try { const {bpm,oct,backOct,follow,scale,tone,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns} = state;
-    localStorage.setItem(KEY, JSON.stringify({lib:2,bpm,oct,backOct,follow,scale,tone,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns})); } catch (e) {}
+  try { const {bpm,oct,backOct,follow,scale,tone,bass,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns} = state;
+    localStorage.setItem(KEY, JSON.stringify({lib:2,bpm,oct,backOct,follow,scale,tone,bass,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns})); } catch (e) {}
 }
 (function load(){
   try {
@@ -604,7 +647,7 @@ function save(){
     if (Array.isArray(s.chain)) state.chain = s.chain.filter(v => Number.isInteger(v) && v >= 0 && v <= 3).slice(0, 16);
     state.chainOn = !!s.chainOn;
     state.bpm = int(s.bpm, 60, 180, 104); state.oct = int(s.oct, OCT_MIN, OCT_MAX, 4); state.backOct = int(s.backOct, OCT_MIN, OCT_MAX, state.oct);
-    state.scale = int(s.scale, 0, SCALES.length - 1, 0); state.tone = int(s.tone, 0, TONES.length - 1, 0);
+    state.scale = int(s.scale, 0, SCALES.length - 1, 0); state.tone = int(s.tone, 0, TONES.length - 1, 0); state.bass = Number.isInteger(s.bass) && (BASSES[s.bass] || TONES[s.bass - 100]) ? s.bass : 0;
     state.follow = s.follow !== false; state.glide = !!s.glide; state.haptics = s.haptics !== false; state.swing = SWINGS.some(w => w.v === s.swing) ? s.swing : 0;
     state.kit = int(s.kit, 0, KITS.length - 1, 1); if (Number.isInteger(s.kit) && s.kit >= 2 && !s.lib) state.kit = s.kit === 2 ? 7 : 8;   /* kit numbers from before the bigger library */ state.bassDrop = s.bassDrop === 0 ? 0 : 1;
     if (TRACKS.some(t => t.id === s.sel)) state.sel = s.sel;
@@ -781,6 +824,7 @@ function audio(){
     applyTone();
     const hz = mtof(leadMidi); o1.frequency.value = hz; o2.frequency.value = hz;
     pads.forEach(bufferPad);
+    if (bassDef(state.bass).file) want(bassDef(state.bass).file);
     /* the lo-fi kit runs through a dull filter and a soft clip */
     dustIn = ac.createBiquadFilter(); dustIn.type = 'lowpass'; dustIn.frequency.value = 4200; dustIn.Q.value = 0.7;
     const shape = ac.createWaveShaper(), curve = new Float32Array(1024);
@@ -886,7 +930,25 @@ function drum(part, t){
   s.buffer = b; s.playbackRate.value = k.rate || 1; g.gain.value = part === 'hat' ? 0.45 : part === 'snare' ? 0.8 : 1;
   s.connect(g); g.connect(k.dust ? dustIn : backing); s.start(t);
 }
+let lastBass = null;   /* a long bass note gives way to the next one */
 function bassNote(t, hz, dur){
+  const b = bassDef(state.bass), buf = b.file && sound(b.file);
+  if (lastBass){ lastBass.gain.setTargetAtTime(0, t, 0.012); lastBass = null; }
+  if (buf || b.osc || b.tone){
+    const src = buf ? ac.createBufferSource() : ac.createOscillator(), g = ac.createGain(), end = t + dur * (b.ring || 1);
+    let into = g;
+    if (buf){ src.buffer = buf; src.playbackRate.value = hz / mtof(b.root); }
+    else {
+      src.frequency.value = hz;
+      if (b.tone){   /* a held synth sound, through its own filter */
+        if (b.tone.kind === 'wave') src.setPeriodicWave(periodic(b.tone)); else src.type = b.tone.type;
+        into = ac.createBiquadFilter(); into.type = 'lowpass'; into.Q.value = b.tone.q; into.frequency.value = b.tone.cut; into.connect(g);
+      } else src.type = b.osc;
+    }
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(b.gain, t + 0.008); g.gain.setTargetAtTime(0, end, 0.05);
+    src.connect(into); g.connect(backing); src.start(t); src.stop(end + 0.35);
+    lastBass = g; return;
+  }
   const o1 = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
   o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = hz; o2.frequency.value = hz; o2.detune.value = -7;
   f.type = 'lowpass'; f.Q.value = 3; f.frequency.setValueAtTime(1900, t); f.frequency.exponentialRampToValueAtTime(380, t + dur);
@@ -1293,7 +1355,8 @@ function paintBench(){
   for (const v of VIEWS) $('view-' + v).hidden = v !== view;
   const a = $('act');
   a.hidden = view === 'sound';
-  if (view === 'steps') a.textContent = edit >= 0 ? 'Remove step ' + (edit + 1) : 'Clear ' + TRACKS.find(t => t.id === state.sel).name.toLowerCase();
+  if (view === 'steps') { a.textContent = edit >= 0 ? 'Remove' : 'Clear';
+    a.setAttribute('aria-label', edit >= 0 ? 'Remove step ' + (edit + 1) : 'Clear ' + TRACKS.find(t => t.id === state.sel).name.toLowerCase()); }
   else if (view === 'chain') a.textContent = copyArmed ? 'Cancel copy' : 'Copy pattern ' + (state.pat + 1);
 }
 function setView(v){
@@ -1326,7 +1389,7 @@ function paintTuning(){
   $('kit-val').textContent = KITS[state.kit].name;
   $('scale-val').textContent = ['Bright', 'Dark', 'Simple'][state.scale] || sc.name;   /* plain names for major, minor and five-note */
   $('tone-val').textContent = tone().name;
-  $('drop-val').textContent = state.bassDrop ? 'Deep' : 'Higher';
+  $('drop-val').textContent = bassDef(state.bass).name + (state.bassDrop ? '' : ' · high');
   $('follow-val').textContent = state.follow ? 'Bass too' : 'Slider only'; $('follow').setAttribute('aria-pressed', state.follow);
   $('glide-val').textContent = state.glide ? 'On' : 'Off'; $('glide').setAttribute('aria-pressed', state.glide);
   $('swing-val').textContent = SWINGS.find(w => w.v === state.swing).name; $('swing').setAttribute('aria-pressed', state.swing > 0);
@@ -1516,7 +1579,7 @@ $('bpm-up').addEventListener('click', () => { state.bpm = Math.min(180, state.bp
 $('oct-down').addEventListener('click', () => setOct(state.oct - 1));
 $('oct-up').addEventListener('click', () => setOct(state.oct + 1));
 $('follow').addEventListener('click', () => { state.follow = !state.follow; if (state.follow) state.backOct = state.oct; paintTuning(); save(); });
-$('drop').addEventListener('click', () => { state.bassDrop = state.bassDrop ? 0 : 1; paintTuning(); save(); });
+$('drop').addEventListener('click', () => openSheet('bass'));
 $('scale').addEventListener('click', () => {
   state.scale = (state.scale + 1) % SCALES.length;
   const top = segCount() - 1, fit = v => (v >= 0 ? Math.min(v, top) : -1);   /* keep every step inside the octave */
@@ -1524,6 +1587,7 @@ $('scale').addEventListener('click', () => {
   retune(); paintTuning(); save();
 });
 $('tone').addEventListener('click', () => openSheet('tone'));
+$('genre').addEventListener('click', () => openSheet('genre'));
 $('glide').addEventListener('click', () => { state.glide = !state.glide; if (ac && gate) gateOff(); paintTuning(); save(); });
 $('swing').addEventListener('click', () => {
   state.swing = SWINGS[(SWINGS.findIndex(w => w.v === state.swing) + 1) % SWINGS.length].v; buzz(8); paintTuning(); save();
@@ -1548,9 +1612,11 @@ const GUIDE = [
   ['Play notes', 'Touch the tall slider on the right and slide up and down. Every spot is a note that fits the music. The Hold button keeps the last note ringing, and Stay on keeps it going until you tap Hold again.'],
   ['Go higher or lower', 'Use Octave − and + under the sample pads. An octave is one full set of notes, so + plays the same notes higher and − plays them lower. The slider relabels, and the bass line moves with you.'],
   ['Make a beat', 'Press the play button. On the Steps tab pick Kick, Snare or Hat, then tap the 16 squares to switch hits on and off. They play left to right, top row first.'],
-  ['Change the bass notes', 'Pick Bass, tap a square, then use the slider to choose its note. Tap the square again when done. While a square is selected, "Remove step" clears it.'],
+  ['Start a song in a style', 'Tap Genre, choose what you are making, try the suggested drums, bass and slider sound, then tap Use these. Choose Add one under Starter beat for a ready-made beat.'],
+  ['Change the bass sound', 'On the Sound tab tap Bass sound, then pick a deep bass or any synth sound. Deep and Higher at the top set how low it plays.'],
+  ['Change the bass notes', 'Pick Bass, tap a square, then use the slider to choose its note. Tap the square again when done. While a square is selected, "Remove" clears it.'],
   ['Change speed, drum kit, synth sound or mood', 'Open the Sound tab. Speed is how fast the beat goes. Drum kit and Synth sound open a list where a tap plays each one. Mood changes which notes are on the slider: Bright sounds happy, Dark sounds sad or tense, Simple has fewer notes and is the hardest to get wrong.'],
-  ['The other Sound settings', 'Bass: Deep plays the bass line low, Higher lifts it up. Octave − +: Bass too means the octave buttons move the bass line along with the slider, Slider only leaves the bass where it is. Bend notes makes the slider glide smoothly between notes. The vibration on taps can be turned off at the bottom of this guide.'],
+  ['The other Sound settings', 'Bass sound: Deep plays the bass line low, Higher lifts it up. Octave − +: Bass too means the octave buttons move the bass line along with the slider, Slider only leaves the bass where it is. Bend notes makes the slider glide smoothly between notes. The vibration on taps can be turned off at the bottom of this guide.'],
   ['Record my own sound', 'Tap Record and make a sound, up to 10 seconds, then tap Stop. Or tap Load file to pick one from your phone, up to 12 seconds. It goes to an empty pad, or to the pad you picked if that one is already yours.'],
   ['Find a sound I recorded before', 'Tap My sounds above the pads. Every sound you have recorded or loaded is there. Tap one to hear it, then tap A, B, C or D to put it on that pad. You can rename or delete sounds there too.'],
   ['Play my sound like an instrument', 'Tap "Slider plays" above the slider until it names your pad. Now the slider plays your sound at each note. Tap it again to go back to the synth.'],
@@ -1572,10 +1638,97 @@ const GUIDE = [
 /* the synth sounds come in three tabs */
 const TONE_TABS = [{name:'Hip-hop', about:'Sounds for rap and hip-hop beats'}, {name:'Keeps going', about:'Keep sounding while you hold'}, {name:'Rings out', about:'Ring once and fade, like a bell'}];
 const toneGroup = t => t.hip ? 0 : t.kind === 'smp' ? 2 : 1;
-let toneTab = 0;
+let toneTab = 0, bassTab = 0;
+/* ---------- start from a genre: suggested speed, feel and sounds; nothing changes until "Use these" ----------
+   swing and scale are positions in SWINGS and SCALES; drums are KITS positions; bass and lead are picker numbers
+   (bass: see bassDef; lead: TONES). k s h b are a one-bar starter beat, b = {step: note}. */
+const GENRES = [
+  {name:'90s rap', bpm:90, swing:2, scale:1, drums:[11,7], bass:[2,1,3], lead:[20,23,24], k:[0,3,10,11], s:[4,12], h:[0,2,4,6,8,10,12,14], b:{0:0,3:0,10:3,11:4}},
+  {name:'West Coast', bpm:94, swing:1, scale:1, drums:[2,11], bass:[3,1,8], lead:[19,20,23], k:[0,7,8,10], s:[4,12], h:[0,2,4,6,8,10,12,14], b:{0:0,3:0,7:4,8:0,10:2,14:4}},
+  {name:'Trap', bpm:140, swing:0, scale:1, drums:[2,1], bass:[1,3,8], lead:[10,25,24], k:[0,7,10], s:[8], h:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15], b:{0:0,7:0,10:2}},
+  {name:'R&B', bpm:76, swing:1, scale:0, drums:[9,7], bass:[3,2,6], lead:[20,25,12], k:[0,6,10], s:[4,12], h:[0,2,4,6,8,10,11,12,14], b:{0:0,6:4,10:3}},
+  {name:'Motown', bpm:116, swing:1, scale:0, drums:[8,9], bass:[2,6,0], lead:[5,25,23], k:[0,8,10], s:[0,4,8,12], h:[0,2,4,6,8,10,12,14], b:{0:0,3:2,4:4,8:5,11:4,12:2}},
+  {name:'Rock', bpm:120, swing:0, scale:2, drums:[8,1], bass:[7,0,2], lead:[5,0,3], k:[0,8,10], s:[4,12], h:[0,2,4,6,8,10,12,14], b:{0:0,2:0,4:0,6:0,8:3,10:3,12:2,14:2}},
+  {name:'Lo-fi chill', bpm:76, swing:2, scale:1, drums:[7,11], bass:[3,2,0], lead:[20,25,12], k:[0,7,10], s:[4,12], h:[0,2,4,6,8,10,12,14], b:{0:0,7:2,10:4}},
+  {name:'House', bpm:124, swing:0, scale:1, drums:[3,4], bass:[8,3,0], lead:[3,23,12], k:[0,4,8,12], s:[4,12], h:[2,6,10,14], b:{2:0,6:0,10:3,14:4}},
+  {name:'Pop', bpm:108, swing:0, scale:0, drums:[1,8], bass:[0,7,3], lead:[12,10,5], k:[0,8,10], s:[4,12], h:[0,2,4,6,8,10,12,14], b:{0:0,4:0,8:4,12:3}}
+];
+const MOODS = ['Bright', 'Dark', 'Simple'];
+let pick = null;   /* the choices being tried before "Use these" */
+/* play something with a choice that has not been applied yet */
+function tryWith(key, value, play){ const was = state[key]; state[key] = value; try { play(); } finally { state[key] = was; } }
+function tryDrums(k){
+  loadKit(KITS[k]).then(() => {
+    if (playing) return;
+    const t = ac.currentTime + 0.03;
+    tryWith('kit', k, () => { drum('kick', t); drum('hat', t + 0.13); drum('snare', t + 0.26); drum('hat', t + 0.39); });
+  });
+}
+function tryNote(v, oct){
+  const d = bassDef(v);
+  (d.file ? want(d.file) : Promise.resolve(true)).then(buf => {
+    if (!buf){ say('That sound didn\'t load. Try another.'); return; }
+    if (playing) return;
+    const t = ac.currentTime + 0.03;
+    tryWith('bass', v, () => [0, 2, 4].forEach((deg, n) => bassNote(t + n * 0.22, mtof(midiFor(Math.min(deg, segCount() - 1), oct, state.scale)), 0.18)));
+  });
+}
+function buildGenre(){
+  const body = $('sheet-body'); body.textContent = ''; sheetTiles = [];
+  const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  if (!pick){
+    $('sheet-title').textContent = 'Genre'; $('sheet-hint').textContent = 'What are you making today?';
+    const grid = make('div', 'genres');
+    GENRES.forEach((g, n) => {
+      const b = make('button', 'cap', g.name); b.id = 'genre-' + n; b.appendChild(make('small', '', g.bpm + ' bpm'));
+      b.addEventListener('click', () => { buzz(8); pick = {g, drums:g.drums[0], bass:g.bass[0], lead:g.lead[0], beat:false}; buildGenre(); });
+      grid.appendChild(b);
+    });
+    body.appendChild(grid); return;
+  }
+  const g = pick.g;
+  $('sheet-title').textContent = g.name; $('sheet-hint').textContent = 'Tap to hear';
+  body.appendChild(make('p', 'gsum', 'Typical feel: ' + g.bpm + ' bpm, ' + (g.swing ? SWINGS[g.swing].name.toLowerCase() + ' bounce' : 'no bounce') + ', ' + MOODS[g.scale].toLowerCase() + ' mood.'));
+  const rows = make('div', 'pickrows');
+  const row = (title, key, options, play) => {
+    const r = make('div', 'pickrow'); r.appendChild(make('span', 'lbl', title));
+    const set = make('div', 'tonetabs'); set.setAttribute('role', 'radiogroup');
+    options.forEach(([name, value], n) => {
+      const b = make('button', 'cap', name); b.id = 'pick-' + key + '-' + n; b.setAttribute('role', 'radio'); b.setAttribute('aria-selected', pick[key] === value);
+      b.addEventListener('click', () => { pick[key] = value; buzz(8); [...set.children].forEach(c => c.setAttribute('aria-selected', c === b)); if (play) play(value); });
+      set.appendChild(b);
+    });
+    r.appendChild(set); rows.appendChild(r);
+  };
+  row('Drums', 'drums', g.drums.map(i => [KITS[i].name, i]), tryDrums);
+  row('Bass', 'bass', g.bass.map(i => [bassDef(i).name, i]), v => tryNote(v, bassOct()));
+  row('Slider sound', 'lead', g.lead.map(i => [TONES[i].name, i]), v => tryNote(100 + v, state.oct));
+  row('Starter beat', 'beat', [['Keep my beat', false], ['Add one', true]]);
+  body.appendChild(rows);
+  const bar = make('div', 'gbar'), back = make('button', 'cap', 'Back'), go = make('button', 'cap go', 'Use these');
+  back.id = 'genre-back'; go.id = 'genre-go';
+  back.addEventListener('click', () => { buzz(6); pick = null; buildGenre(); });
+  go.addEventListener('click', applyGenre);
+  bar.append(back, go); body.appendChild(bar);
+}
+function applyGenre(){
+  const g = pick.g, chosen = pick;
+  if (chosen.beat) mark();   /* so Undo brings the old beat back */
+  if (ac && gate) gateOff();
+  state.bpm = g.bpm; state.swing = SWINGS[g.swing].v; state.scale = g.scale;
+  state.kit = chosen.drums; state.bass = chosen.bass; state.bassDrop = 1; state.tone = chosen.lead; state.src = 'synth';
+  const top = segCount() - 1, fit = v => (v >= 0 ? Math.min(v, top) : -1);
+  for (const p of state.patterns){ p.bass = p.bass.map(fit); p.padNote = p.padNote.map(fit); }
+  if (chosen.beat){ const T = state.tracks; T.kick = row(g.k); T.snare = row(g.s); T.hat = row(g.h); T.bass = sparse(g.b); edit = -1; }
+  state.idx = Math.min(state.idx, top);
+  loadKit(KITS[state.kit]); if (bassDef(state.bass).file) want(bassDef(state.bass).file);
+  applyTone(); retune(); paintTuning(); paintSeq(); save(); refit(); buzz(12);
+  closeSheet();
+  say(chosen.beat ? g.name + ' set up with a new beat. Press play; ↶ brings your old beat back.' : g.name + ' set up. Your beat is the same.', 3600);
+}
 /* ---------- picker: one sheet for drum kits and synth tones; a tap chooses and plays a preview ---------- */
 let sheetKind = null, sheetTiles = [], pvTimers = [];
-const SHAPES = {sawtooth:i => 2 * i / 255 - 1, square:i => (i < 128 ? 0.8 : -0.8), triangle:i => 1 - 4 * Math.abs(i / 255 - 0.5)};
+const SHAPES = {sine:i => Math.sin(2 * Math.PI * i / 255), sawtooth:i => 2 * i / 255 - 1, square:i => (i < 128 ? 0.8 : -0.8), triangle:i => 1 - 4 * Math.abs(i / 255 - 0.5)};
 function sizeCanvas(cv){
   const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
   if (!w || !h) return null;
@@ -1605,7 +1758,7 @@ function drawSheet(){
         bars(c, data, n * third + 6 * c.dpr, third - 8 * c.dpr, css('--' + part));
       });
     } else {
-      const t = TONES[tile.i];
+      const t = sheetKind !== 'bass' ? TONES[tile.i] : tile.i >= 100 ? TONES[tile.i - 100] : {kind:BASSES[tile.i].file ? 'smp' : 'osc', file:BASSES[tile.i].file, type:BASSES[tile.i].shape};
       if (t.kind === 'smp'){ const buf = sound(t.file); if (buf) bars(c, buf.getChannelData(0), 6 * c.dpr, c.w - 12 * c.dpr, css('--lead')); continue; }
       const shape = t.kind === 'wave' ? cycle(t) : Float32Array.from({length:256}, (_, i) => SHAPES[t.type](i));
       const g = c.g; g.strokeStyle = css('--lead'); g.lineWidth = 1.6 * c.dpr; g.lineJoin = 'round'; g.beginPath();
@@ -1615,7 +1768,7 @@ function drawSheet(){
   }
 }
 function paintSheet(){
-  const cur = sheetKind === 'kit' ? state.kit : sheetKind === 'lib' ? libSel : state.tone;
+  const cur = sheetKind === 'kit' ? state.kit : sheetKind === 'lib' ? libSel : sheetKind === 'bass' ? state.bass : state.tone;
   sheetTiles.forEach(t => t.b.setAttribute('aria-checked', t.i === cur));
 }
 function previewKit(){
@@ -1650,18 +1803,36 @@ function previewTone(){
   if (tn.kind !== 'smp'){ go(); return; }
   want(tn.file).then(buf => { drawSheet(); if (tone() !== tn) return; if (buf) go(); else say('That tone didn\'t load. Try another.'); });
 }
+/* two bars' worth of notes so a bass sound can be heard on its own */
+function previewBass(){
+  const b = bassDef(state.bass), chosen = state.bass;
+  (b.file ? want(b.file) : Promise.resolve(true)).then(buf => {
+    drawSheet();
+    if (!buf){ say('That bass didn\'t load. Try another.'); return; }
+    if (playing || state.bass !== chosen) return;   /* with the beat running you hear it in place */
+    const t = ac.currentTime + 0.03;
+    [0, 0, 4].forEach((d, n) => bassNote(t + n * 0.26, mtof(midiFor(Math.min(d, segCount() - 1), bassOct(), state.scale)), 0.22));
+  });
+}
 function choose(i, tile){
   audio();
+  if (sheetKind === 'bass'){ state.bass = i; paintTuning(); save(); previewBass(); buzz(8); pop(tile, 1.07, 150); paintSheet(); return; }
   if (sheetKind === 'kit'){ state.kit = i; paintTuning(); save(); previewKit(); }
   else { stopPreview(); state.src = 'synth'; state.tone = i; applyTone(); paintTuning(); save(); previewTone(); }
   buzz(8); pop(tile, 1.07, 150); paintSheet();
 }
 function openSheet(kind, keepTab){
+  if (kind === 'bass' && !keepTab) bassTab = state.bass >= 100 ? toneGroup(TONES[state.bass - 100]) + 1 : 0;
   audio(); sheetKind = kind; sheetTiles = [];
   if (kind === 'tone' && !keepTab) toneTab = toneGroup(tone());   /* open on the tab holding the current sound */
   const body = $('sheet-body'); body.textContent = '';
   $('sheet-hint').textContent = kind === 'help' ? '' : 'Tap to hear and choose';
-  $('sheet-title').textContent = kind === 'kit' ? 'Drum kit' : kind === 'tone' ? 'Synth sound' : 'How do I…?';
+  $('sheet-title').textContent = kind === 'kit' ? 'Drum kit' : kind === 'tone' ? 'Synth sound' : kind === 'bass' ? 'Bass sound' : 'How do I…?';
+  if (kind === 'genre'){
+    pick = null; buildGenre();
+    const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
+    return;
+  }
   if (kind === 'help'){
     const list = document.createElement('div'); list.className = 'guide';
     for (const [q, a] of GUIDE){
@@ -1676,8 +1847,10 @@ function openSheet(kind, keepTab){
     const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
     return;
   }
-  const all = (kind === 'kit' ? KITS : TONES).map((_, i) => i);
-  const groups = kind === 'kit' ? [{label:'', items:all}]
+  const list = kind === 'kit' ? KITS : kind === 'bass' ? BASSES : TONES;
+  const all = list.map((_, i) => i);
+  const bassItems = !bassTab ? BASSES.map((_, i) => i) : TONES.map((_, i) => 100 + i).filter(i => toneGroup(TONES[i - 100]) === bassTab - 1);
+  const groups = kind === 'bass' ? [{label:'', items:bassItems}] : kind !== 'tone' ? [{label:'', items:all}]
     : [{label:TONE_TABS[toneTab].about, items:all.filter(i => toneGroup(TONES[i]) === toneTab)}];
   for (const grp of groups){
     const sec = document.createElement('div'); sec.className = 'grp'; sec.style.flexGrow = Math.ceil(grp.items.length / 3);
@@ -1691,12 +1864,30 @@ function openSheet(kind, keepTab){
       });
       body.appendChild(tabs);
     }
+    if (kind === 'bass'){
+      const reg = document.createElement('div'); reg.className = 'tonetabs two'; reg.setAttribute('role', 'radiogroup');
+      [['Deep', 1], ['Higher', 0]].forEach(([name, v]) => {
+        const t = document.createElement('button'); t.className = 'cap'; t.id = 'bassreg-' + v; t.textContent = name;
+        t.setAttribute('role', 'radio'); t.setAttribute('aria-selected', state.bassDrop === v);
+        t.addEventListener('click', () => { state.bassDrop = v; buzz(6); paintTuning(); save(); openSheet('bass', true); previewBass(); });
+        reg.appendChild(t);
+      });
+      body.appendChild(reg);
+      const tabs = document.createElement('div'); tabs.className = 'tonetabs four'; tabs.setAttribute('role', 'tablist');
+      ['Bass', ...TONE_TABS.map(t => t.name)].forEach((name, n) => {
+        const t = document.createElement('button'); t.className = 'cap'; t.id = 'basstab-' + n; t.textContent = name;
+        t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', n === bassTab);
+        t.addEventListener('click', () => { if (n === bassTab) return; bassTab = n; buzz(6); openSheet('bass', true); });
+        tabs.appendChild(t);
+      });
+      body.appendChild(tabs);
+    }
     if (grp.label){ const l = document.createElement('span'); l.className = 'lbl'; l.textContent = grp.label; sec.appendChild(l); }
     const grid = document.createElement('div'); grid.className = 'opts'; grid.setAttribute('role', 'radiogroup');
     for (const i of grp.items){
       const b = document.createElement('button'); b.className = 'opt cap'; b.setAttribute('role', 'radio'); b.id = 'opt-' + kind + '-' + i;
       const cv = document.createElement('canvas'), led = document.createElement('span'), nm = document.createElement('b');
-      led.className = 'led'; nm.textContent = (kind === 'kit' ? KITS : TONES)[i].name;
+      led.className = 'led'; nm.textContent = kind === 'bass' ? bassDef(i).name : list[i].name;
       b.append(cv, led, nm);
       b.addEventListener('click', () => choose(i, b));
       grid.appendChild(b); sheetTiles.push({i, b, cv});
@@ -1708,6 +1899,7 @@ function openSheet(kind, keepTab){
   paintSheet(); buzz(6);
   /* load everything on the list so each tile can show its sound and play at once */
   if (kind === 'kit') KITS.forEach(k => loadKit(k).then(drawSheet));
+  else if (kind === 'bass') bassItems.forEach(i => { const f = bassDef(i).file; if (f) want(f).then(drawSheet); });
   else TONES.forEach(t => { if (t.file) want(t.file).then(drawSheet); });
 }
 /* My sounds: tap a sound to hear it, then put it on a pad, rename it or delete it */
