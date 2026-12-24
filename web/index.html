@@ -269,16 +269,16 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
       <p class="chain-cap">Plays in this order, one bar each, then repeats. Turn on Song up top to hear it.</p>
     </div>
     <div class="panel sound" id="view-sound" hidden>
-      <div class="chip cap"><span class="lbl">Tempo</span>
+      <div class="chip cap"><span class="lbl">Speed</span>
         <div class="stepper"><button id="bpm-down" aria-label="Slower">−</button><output id="bpm" aria-label="Beats per minute">104</output><button id="bpm-up" aria-label="Faster">+</button></div>
       </div>
       <button id="kit" class="chip cap pick" aria-haspopup="dialog"><span class="lbl">Drum kit</span><b id="kit-val"></b></button>
-      <button id="scale" class="chip cap"><span class="lbl">Scale</span><b id="scale-val"></b></button>
-      <button id="tone" class="chip cap pick" aria-haspopup="dialog"><span class="lbl">Synth tone</span><b id="tone-val"></b></button>
+      <button id="scale" class="chip cap"><span class="lbl">Mood</span><b id="scale-val"></b></button>
+      <button id="tone" class="chip cap pick" aria-haspopup="dialog"><span class="lbl">Synth sound</span><b id="tone-val"></b></button>
       <button id="drop" class="chip cap"><span class="lbl">Bass</span><b id="drop-val"></b></button>
-      <button id="follow" class="chip cap" aria-pressed="true"><span class="lbl">Backing</span><b id="follow-val"></b></button>
-      <button id="glide" class="chip cap" aria-pressed="false"><span class="lbl">Glide</span><b id="glide-val"></b></button>
-      <button id="haptics" class="chip cap" aria-pressed="true"><span class="lbl">Haptics</span><b id="haptics-val"></b></button>
+      <button id="follow" class="chip cap" aria-pressed="true"><span class="lbl">Octave − +</span><b id="follow-val"></b></button>
+      <button id="glide" class="chip cap" aria-pressed="false"><span class="lbl">Bend notes</span><b id="glide-val"></b></button>
+      <button id="haptics" class="chip cap" aria-pressed="true"><span class="lbl">Vibration</span><b id="haptics-val"></b></button>
     </div>
   </section>
 
@@ -299,7 +299,7 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
       </div>
       <div class="holdrow">
         <button id="hold" class="hold cap" aria-pressed="false"><b>Hold</b><span id="hold-sub">keeps C4 ringing</span></button>
-        <button id="latch" class="latch cap" aria-pressed="false"><span class="led"></span>Latch</button>
+        <button id="latch" class="latch cap" aria-pressed="false"><span class="led"></span>Stay on</button>
       </div>
     </div>
     <div class="stripcol">
@@ -1144,11 +1144,11 @@ pads.forEach((p, i) => {
     const id = 'Pad ' + PAD_IDS[i];
     if (tuning === i){ tuning = -1; paintPads(); paintSeq(); return; }
     if (p.pitch == null){               /* no pitch found: plain, follow, harmony, then set a note by ear */
-      if (p.follow < 2){ p.follow++; say(p.follow === 1 ? id + ' moves up and down with the bass line' : id + ' moves a third above the bass line'); }
+      if (p.follow < 2){ p.follow++; say(p.follow === 1 ? id + ' gets higher and lower along with the bass' : id + ' does the same, a little higher than the bass'); }
       else { p.follow = 0; tuning = i; edit = -1; state.pad = i; toast = ''; }
-    } else if (!p.tune){ p.tune = true; p.follow = 0; say(id + ' is nudged into key'); }
-    else if (p.follow < 2){ p.follow++; say(p.follow === 1 ? id + ' plays the bass note of the moment' : id + ' plays a third above the bass'); }
-    else { p.tune = false; p.follow = 0; say(id + ' plays as recorded'); }
+    } else if (!p.tune){ p.tune = true; p.follow = 0; say(id + ' is nudged to the nearest note that fits the music'); }
+    else if (p.follow < 2){ p.follow++; say(p.follow === 1 ? id + ' copies whatever note the bass is playing' : id + ' plays a higher note that blends with the bass'); }
+    else { p.tune = false; p.follow = 0; say(id + ' plays exactly as you recorded it'); }
     paintPads(); paintSeq(); savePad(i);
     if (tuning < 0){ audio(); playPad(i, ac.currentTime + 0.01, -1, playing ? bassAt(state.tracks, Math.max(0, shown)) : -1); }
   });
@@ -1234,10 +1234,10 @@ function paintTuning(){
   $('scr-oct').textContent = state.oct; $('oct-val').textContent = state.oct;
   $('bpm').textContent = state.bpm;
   $('kit-val').textContent = KITS[state.kit].name;
-  $('scale-val').textContent = sc.name;
+  $('scale-val').textContent = ['Bright', 'Dark', 'Simple'][state.scale] || sc.name;   /* plain names for major, minor and five-note */
   $('tone-val').textContent = tone().name;
-  $('drop-val').textContent = state.bassDrop ? 'Octave down' : 'Same octave';
-  $('follow-val').textContent = state.follow ? 'Follows' : 'Stays put'; $('follow').setAttribute('aria-pressed', state.follow);
+  $('drop-val').textContent = state.bassDrop ? 'Deep' : 'Higher';
+  $('follow-val').textContent = state.follow ? 'Bass too' : 'Slider only'; $('follow').setAttribute('aria-pressed', state.follow);
   $('glide-val').textContent = state.glide ? 'On' : 'Off'; $('glide').setAttribute('aria-pressed', state.glide);
   $('haptics-val').textContent = state.haptics ? 'On' : 'Off'; $('haptics').setAttribute('aria-pressed', state.haptics);
   $('latch').setAttribute('aria-pressed', state.latch);
@@ -1314,9 +1314,9 @@ function paintPads(){
     el.b.setAttribute('aria-label', 'Pad ' + PAD_IDS[i] + ', ' + p.name);
     el.tn.disabled = !p.data;
     el.tn.setAttribute('aria-pressed', tuning === i || p.follow > 0 || (p.pitch != null && p.tune));
-    el.tx.textContent = !p.data ? 'Tuning' : tuning === i ? 'Done' : p.follow === 1 ? 'Follows bass' : p.follow === 2 ? 'Harmony'
-      : p.pitch == null || !p.tune ? 'Tuning off' : p.manual ? 'Note · ' + noteName(Math.round(p.pitch), state.scale)
-      : 'In key · ' + noteName(nearestInScale(p.pitch, state.scale), state.scale);
+    el.tx.textContent = !p.data ? 'Tuning' : tuning === i ? 'Done' : p.follow === 1 ? (p.pitch == null ? 'Moves with bass' : 'Copies bass note') : p.follow === 2 ? (p.pitch == null ? 'Moves above bass' : 'Harmony with bass')
+      : p.pitch == null || !p.tune ? 'As recorded' : p.manual ? 'Your note · ' + noteName(Math.round(p.pitch), state.scale)
+      : 'In tune · ' + noteName(nearestInScale(p.pitch, state.scale), state.scale);
     el.tn.setAttribute('aria-label', 'Tuning for pad ' + PAD_IDS[i]);
   });
 }
@@ -1403,7 +1403,7 @@ function setPadSample(i, data, sr, name, from){
   p.pitch = detectPitch(data, sr); p.tune = p.pitch != null;
   bufferPad(p); paintPads(); paintSeq(); drawWave(padEls[i].cv, data); savePad(i);
   if (!from) lib.add(name, data, sr).then(it => { if (p.data !== data) return; p.libId = it.id; p.name = it.name; paintPads(); savePad(i); });
-  say('Pad ' + PAD_IDS[i] + ': ' + (p.pitch == null ? 'saved, no clear note in it. Tap Tuning off under it for more' : 'saved, heard ' + noteName(Math.round(p.pitch), state.scale) + ', nudged into key'));
+  say('Pad ' + PAD_IDS[i] + ': ' + (p.pitch == null ? 'saved, no clear note in it. Tap As recorded under it for more' : 'saved, heard ' + noteName(Math.round(p.pitch), state.scale) + ', nudged in tune'));
 }
 
 $('play').addEventListener('click', () => { buzz(8); playing ? stop() : start(); });
@@ -1448,15 +1448,16 @@ $('help').addEventListener('click', () => (sheetKind === 'help' ? closeSheet() :
 
 /* ---------- the guide: short answers to what a newcomer asks ---------- */
 const GUIDE = [
-  ['Play notes', 'Touch the tall slider on the right and slide up and down. Every spot is a note that fits the music. The Hold button keeps the last note ringing, and Latch keeps it on until you tap Hold again.'],
-  ['Go higher or lower', 'Use Octave − and + under the sample pads. The slider relabels, and the bass line moves with you.'],
+  ['Play notes', 'Touch the tall slider on the right and slide up and down. Every spot is a note that fits the music. The Hold button keeps the last note ringing, and Stay on keeps it going until you tap Hold again.'],
+  ['Go higher or lower', 'Use Octave − and + under the sample pads. An octave is one full set of notes, so + plays the same notes higher and − plays them lower. The slider relabels, and the bass line moves with you.'],
   ['Make a beat', 'Press the play button. On the Steps tab pick Kick, Snare or Hat, then tap the 16 squares to switch hits on and off. They play left to right, top row first.'],
   ['Change the bass notes', 'Pick Bass, tap a square, then use the slider to choose its note. Tap the square again when done. While a square is selected, "Remove step" clears it.'],
-  ['Change speed, drum kit, synth sound or key', 'Open the Sound tab. Tempo is the speed. Drum kit and Synth tone open a list where a tap plays each one. Scale changes the key.'],
+  ['Change speed, drum kit, synth sound or mood', 'Open the Sound tab. Speed is how fast the beat goes. Drum kit and Synth sound open a list where a tap plays each one. Mood changes which notes are on the slider: Bright sounds happy, Dark sounds sad or tense, Simple has fewer notes and is the hardest to get wrong.'],
+  ['The other Sound settings', 'Bass: Deep plays the bass line low, Higher lifts it up. Octave − +: Bass too means the octave buttons move the bass line along with the slider, Slider only leaves the bass where it is. Bend notes makes the slider glide smoothly between notes. Vibration is the small buzz on taps.'],
   ['Record my own sound', 'Tap Record and make a sound, up to 3 seconds, then tap Stop. Or tap Load file to pick one from your phone. It goes to an empty pad, or to the pad you picked if that one is already yours.'],
   ['Find a sound I recorded before', 'Tap My sounds above the pads. Every sound you have recorded or loaded is there. Tap one to hear it, then tap A, B, C or D to put it on that pad. You can rename or delete sounds there too.'],
   ['Play my sound like an instrument', 'Tap "Slider plays" above the slider until it names your pad. Now the slider plays your sound at each note. Tap it again to go back to the synth.'],
-  ['The tuning button under each pad', 'Tuning off plays the sound as recorded. In key nudges it to the closest note that fits. Follows bass moves it to whatever bass note is playing. Harmony plays a note above the bass. If no note was heard in your sound, one more tap lets you set its note by ear with the slider.'],
+  ['The tuning button under each pad', 'Each tap changes how the pad is pitched. As recorded leaves the sound alone. In tune nudges it to the closest note that fits the music. Copies bass note makes each hit play whatever note the bass line is on right then. Harmony with bass plays a higher note that blends with the bass. If no note was heard in your sound, one more tap lets you pick its note by ear with the slider.'],
   ['Put my sound in the beat', 'On the Steps tab pick Samples. Tap the pad you want below, then tap a square. Use the slider if you want that hit on a different note.'],
   ['What 1 2 3 4 are', 'Four patterns: four different beats you can keep. Tap a number to switch to it and edit it. To copy one, open the Song tab, tap "Copy pattern", then tap the number to paste into.'],
   ['Make a song', 'On the Song tab tap + to add the pattern picked up top, in the order you want. Tap a number in the list to remove it. Turn on Song next to the pattern numbers and press play: each pattern plays once, then the list repeats.'],
@@ -1547,7 +1548,7 @@ function openSheet(kind){
   audio(); sheetKind = kind; sheetTiles = [];
   const body = $('sheet-body'); body.textContent = '';
   $('sheet-hint').textContent = kind === 'help' ? '' : 'Tap to hear and choose';
-  $('sheet-title').textContent = kind === 'kit' ? 'Drum kit' : kind === 'tone' ? 'Synth tone' : 'How do I…?';
+  $('sheet-title').textContent = kind === 'kit' ? 'Drum kit' : kind === 'tone' ? 'Synth sound' : 'How do I…?';
   if (kind === 'help'){
     const list = document.createElement('div'); list.className = 'guide';
     for (const [q, a] of GUIDE){
@@ -1560,7 +1561,7 @@ function openSheet(kind){
   }
   const all = (kind === 'kit' ? KITS : TONES).map((_, i) => i);
   const groups = kind === 'kit' ? [{label:'', items:all}]
-    : [{label:'Synth waves, hold to sustain', items:all.filter(i => TONES[i].kind !== 'smp')}, {label:'Sampled notes, ring out on their own', items:all.filter(i => TONES[i].kind === 'smp')}];
+    : [{label:'Keep sounding while you hold', items:all.filter(i => TONES[i].kind !== 'smp')}, {label:'Ring once and fade, like a bell', items:all.filter(i => TONES[i].kind === 'smp')}];
   for (const grp of groups){
     const sec = document.createElement('div'); sec.className = 'grp'; sec.style.flexGrow = Math.ceil(grp.items.length / 3);
     if (grp.label){ const l = document.createElement('span'); l.className = 'lbl'; l.textContent = grp.label; sec.appendChild(l); }
