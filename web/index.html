@@ -199,9 +199,11 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .padcell{position:relative}
 .fit{position:absolute; right:5px; top:5px; z-index:2; height:22px; padding:0 7px; border-radius:999px; background:color-mix(in srgb, var(--ink) 70%, transparent); border:1px solid var(--line);
   font-family:var(--font-mono); font-size:9.5px; color:var(--mute); white-space:nowrap}
+.fit.stop{color:var(--ink); background:var(--pads); border-color:var(--pads); font-weight:500}
 .fit::before{content:""; position:absolute; inset:-5px -5px -6px -8px}
 .fit[aria-pressed="true"]{color:var(--text); border-color:var(--pads); background:color-mix(in srgb, var(--pads) 22%, var(--ink))}
 .pad-ex{right:auto !important; left:24px}
+@media (max-width:379px){ .rec,.load{padding:0 8px; font-size:11.5px; white-space:nowrap} .bank-actions{gap:4px} }
 @media (max-height:640px), (max-width:379px){ .pad-ex{display:none} .fit{top:3px; right:3px; height:20px; padding:0 6px; font-size:9px} }
 .tune i{width:6px; height:6px; border-radius:50%; background:var(--line)}
 .tune[aria-pressed="true"]{color:var(--text); border-color:var(--pads)}
@@ -290,7 +292,7 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
       <button id="drop" class="chip cap"><span class="lbl">Bass</span><b id="drop-val"></b></button>
       <button id="follow" class="chip cap" aria-pressed="true"><span class="lbl">Octave − +</span><b id="follow-val"></b></button>
       <button id="glide" class="chip cap" aria-pressed="false"><span class="lbl">Bend notes</span><b id="glide-val"></b></button>
-      <button id="haptics" class="chip cap" aria-pressed="true"><span class="lbl">Vibration</span><b id="haptics-val"></b></button>
+      <button id="swing" class="chip cap" aria-pressed="false"><span class="lbl">Bounce</span><b id="swing-val"></b></button>
     </div>
   </section>
 
@@ -440,6 +442,7 @@ function wsolaShift(x, sr, ratio, stretch){
   for (let i = 0; i < fade; i++) out[N - 1 - i] *= i / fade;
   return out;
 }
+const MAX_SECS = 12, LONG_SECS = 3.2;   /* how much a pad holds, and when a sound counts as a loop */
 /* Cuts silence off both ends, caps the length, and evens out the level. Null when it is all silence. */
 function trimSample(ch, sr){
   let peak = 0;
@@ -448,7 +451,7 @@ function trimSample(ch, sr){
   let s = 0; while (s < ch.length && Math.abs(ch[s]) < peak * 0.08) s++;
   s = Math.max(0, s - Math.floor(sr * 0.005));
   let e = ch.length - 1; while (e > s && Math.abs(ch[e]) < peak * 0.02) e--;
-  e = Math.min(e + 1, s + Math.floor(sr * 2.5));
+  e = Math.min(e + 1, s + Math.floor(sr * MAX_SECS));
   const out = new Float32Array(e - s), g = 0.9 / peak, fade = Math.min(Math.floor(sr * 0.004), out.length >> 1);
   for (let i = 0; i < out.length; i++) out[i] = ch[s + i] * g;
   for (let i = 0; i < fade; i++){ out[i] *= i / fade; out[out.length - 1 - i] *= i / fade; }
@@ -504,7 +507,8 @@ const KITS = [
   {name:'Lo-fi', id:'lofi', dust:true, rate:0.92},
   {name:'Acoustic', id:'acoustic'},
   {name:'Soft acoustic', id:'soft'},
-  {name:'Tabla', id:'tabla'}
+  {name:'Tabla', id:'tabla'},
+  {name:'Boom bap', id:'boombap'}
 ];
 /* Lead tones. osc: a plain oscillator. wave: one cycle from a public-domain WaveEdit bank, played as an oscillator.
    smp: a public-domain note from the Sonic Pi set, replayed faster or slower; ref is its measured pitch moved by whole octaves. */
@@ -529,6 +533,8 @@ const TONES = [
   {name:"Thick bass", kind:'smp', trim:0, file:'tones/thick.wav', ref:59.91},
   {name:"Trance bass", kind:'smp', trim:2.5, file:'tones/trance.wav', ref:59.96}
 ];
+/* Bounce: how late every second step plays, as part of a step. This is what producers call swing. */
+const SWINGS = [{v:0, name:'Straight'}, {v:0.16, name:'Light'}, {v:0.32, name:'Medium'}, {v:0.48, name:'Heavy'}];
 const TRACKS = [
   {id:'kick',  name:'Kick',  color:'--kick'},
   {id:'snare', name:'Snare', color:'--snare'},
@@ -546,7 +552,7 @@ const row = on => Array.from({length:16}, (_, i) => on.includes(i));
 const sparse = map => Array.from({length:16}, (_, i) => (i in map ? map[i] : -1));
 const pattern = (k, s, h, b, p) => ({kick:row(k), snare:row(s), hat:row(h), bass:sparse(b), pads:sparse(p), padNote:sparse({})});
 const state = {
-  bpm:104, oct:4, backOct:4, follow:true, scale:0, tone:0, glide:false, latch:false, haptics:true,
+  bpm:104, oct:4, backOct:4, follow:true, scale:0, tone:0, glide:false, latch:false, haptics:true, swing:0,
   src:'synth', sel:'kick', pad:0, idx:0, kit:1, bassDrop:1,
   pat:0, chain:[0,0,2,0,1], chainOn:false,
   patterns:[
@@ -566,8 +572,8 @@ let chainPos = -1, copyArmed = false;
 /* remembered per browser: patterns, chain and settings, never the recordings */
 const KEY = 'slidekick-v1';
 function save(){
-  try { const {bpm,oct,backOct,follow,scale,tone,glide,haptics,sel,kit,bassDrop,pat,chain,chainOn,patterns} = state;
-    localStorage.setItem(KEY, JSON.stringify({lib:2,bpm,oct,backOct,follow,scale,tone,glide,haptics,sel,kit,bassDrop,pat,chain,chainOn,patterns})); } catch (e) {}
+  try { const {bpm,oct,backOct,follow,scale,tone,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns} = state;
+    localStorage.setItem(KEY, JSON.stringify({lib:2,bpm,oct,backOct,follow,scale,tone,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns})); } catch (e) {}
 }
 (function load(){
   try {
@@ -588,7 +594,7 @@ function save(){
     state.chainOn = !!s.chainOn;
     state.bpm = int(s.bpm, 60, 180, 104); state.oct = int(s.oct, OCT_MIN, OCT_MAX, 4); state.backOct = int(s.backOct, OCT_MIN, OCT_MAX, state.oct);
     state.scale = int(s.scale, 0, SCALES.length - 1, 0); state.tone = int(s.tone, 0, TONES.length - 1, 0);
-    state.follow = s.follow !== false; state.glide = !!s.glide; state.haptics = s.haptics !== false;
+    state.follow = s.follow !== false; state.glide = !!s.glide; state.haptics = s.haptics !== false; state.swing = SWINGS.some(w => w.v === s.swing) ? s.swing : 0;
     state.kit = int(s.kit, 0, KITS.length - 1, 1); if (Number.isInteger(s.kit) && s.kit >= 2 && !s.lib) state.kit = s.kit === 2 ? 7 : 8;   /* kit numbers from before the bigger library */ state.bassDrop = s.bassDrop === 0 ? 0 : 1;
     if (TRACKS.some(t => t.id === s.sel)) state.sel = s.sel;
   } catch (e) {}
@@ -903,7 +909,7 @@ function padSemis(p, deg, bass){
 }
 /* Fit to the beat: a pad can be set to last a whole number of beats, whatever the speed.
    p.fit counts sixteenth steps (4 = one beat); 0 leaves the sound at its own length. */
-const FITS = [1, 2, 4, 8, 16, 32];
+const FITS = [1, 2, 4, 8, 16, 32, 64];
 const fitSecs = steps => steps * 15 / state.bpm;
 const fitName = steps => steps === 1 ? '¼ beat' : steps === 2 ? '½ beat' : steps === 4 ? '1 beat' : (steps / 4) + ' beats';
 function padStretch(p){
@@ -941,7 +947,7 @@ function shifted(p, semis){
   if (!p.shift) p.shift = new Map();
   const hit = p.shift.get(key);
   if (hit) return hit === 'wait' ? null : hit;
-  if (p.shift.size > 40){ for (const [k, v] of p.shift){ if (v !== 'wait'){ p.shift.delete(k); break; } } }
+  if (p.shift.size > (p.data.length / p.sr > LONG_SECS ? 8 : 40)){ for (const [k, v] of p.shift){ if (v !== 'wait'){ p.shift.delete(k); break; } } }
   p.shift.set(key, 'wait');
   const sound = p.data;
   shiftWork(sound, p.sr, Math.pow(2, semi / 12), st).then(out => {
@@ -959,6 +965,11 @@ function padSource(p, semis){
   if (!ready) s.playbackRate.value = Math.pow(2, semis / 12);
   return s;
 }
+function stopPad(i){
+  const p = pads[i];
+  if (p.voice && ac){ try { p.voice.g.gain.setTargetAtTime(0, ac.currentTime, 0.008); p.voice.s.stop(ac.currentTime + 0.05); } catch (e) {} }
+  p.voice = null; if (p.sounding){ p.sounding = false; paintPads(); }
+}
 function playPad(i, t, deg, bass, bus){
   const p = pads[i]; if (!p.buf) return;
   const s = padSource(p, padSemis(p, deg, bass)), g = ac.createGain();
@@ -967,6 +978,11 @@ function playPad(i, t, deg, bass, bus){
   /* a pad plays one voice: hitting it again cuts the sound still ringing and starts over */
   if (p.voice){ try { p.voice.g.gain.setTargetAtTime(0, t, 0.004); p.voice.s.stop(t + 0.03); } catch (e) {} }
   p.voice = {s, g}; s.start(t);
+  if (s.buffer.duration / s.playbackRate.value > LONG_SECS){
+    const voice = p.voice;
+    p.sounding = true; paintPads();
+    s.onended = () => { if (p.voice === voice){ p.sounding = false; paintPads(); } };
+  } else if (p.sounding){ p.sounding = false; paintPads(); }
 }
 /* make every shift the pads are about to need, ahead of time */
 function warm(){
@@ -1076,7 +1092,7 @@ function tick(){
       if (state.pat !== state.chain[chainPos]){ state.pat = state.chain[chainPos]; edit = -1; paintSeq(); }
       paintBar(); paintChain();
     }
-    const T = state.tracks, i = step, t = nextTime;
+    const T = state.tracks, i = step, t = nextTime + (step % 2 ? state.swing * len : 0);
     if (T.kick[i]) drum('kick', t);
     if (T.snare[i]) drum('snare', t);
     if (T.hat[i]) drum('hat', t);
@@ -1093,6 +1109,7 @@ function start(){
   paintBar(); paintChain();
 }
 function stop(){
+  pads.forEach((p, i) => stopPad(i));
   if (!playing) return;
   playing = false; clearInterval(timer); queue = [];
   if (shown >= 0) stepEls[shown].classList.remove('now');
@@ -1203,6 +1220,7 @@ pads.forEach((p, i) => {
   ft.addEventListener('click', () => {
     if (!p.data) return;
     buzz(6);
+    if (p.sounding){ stopPad(i); return; }
     const id = 'Pad ' + PAD_IDS[i], opts = fitChoices(p);
     if (!opts.length && !p.fit){ say(id + ' is too ' + (p.data.length / p.sr < 0.3 ? 'short' : 'long') + ' to stretch to the beat at this speed'); return; }
     const at = opts.indexOf(p.fit);
@@ -1298,7 +1316,7 @@ function paintTuning(){
   $('drop-val').textContent = state.bassDrop ? 'Deep' : 'Higher';
   $('follow-val').textContent = state.follow ? 'Bass too' : 'Slider only'; $('follow').setAttribute('aria-pressed', state.follow);
   $('glide-val').textContent = state.glide ? 'On' : 'Off'; $('glide').setAttribute('aria-pressed', state.glide);
-  $('haptics-val').textContent = state.haptics ? 'On' : 'Off'; $('haptics').setAttribute('aria-pressed', state.haptics);
+  $('swing-val').textContent = SWINGS.find(w => w.v === state.swing).name; $('swing').setAttribute('aria-pressed', state.swing > 0);
   $('latch').setAttribute('aria-pressed', state.latch);
   keyEls.forEach((k, i) => {
     const pc = i % 12, inScale = sc.steps.includes(pc);
@@ -1372,7 +1390,7 @@ function paintPads(){
     el.nm.textContent = p.name; el.ex.textContent = p.example ? 'example' : '';
     el.b.setAttribute('aria-label', 'Pad ' + PAD_IDS[i] + ', ' + p.name);
     el.tn.disabled = !p.data;
-    el.ft.hidden = !p.data; el.ft.textContent = p.fit ? fitName(p.fit) : 'Fit beat'; el.ft.setAttribute('aria-pressed', !!p.fit);
+    el.ft.hidden = !p.data; el.ft.textContent = p.sounding ? '■ Stop' : p.fit ? fitName(p.fit) : 'Fit beat'; el.ft.classList.toggle('stop', !!p.sounding); el.ft.setAttribute('aria-pressed', !!p.fit);
     el.ft.setAttribute('aria-label', 'Length of pad ' + PAD_IDS[i] + ': ' + (p.fit ? fitName(p.fit) : 'its own length') + '. Tap to change.');
     el.tn.setAttribute('aria-pressed', tuning === i || p.follow > 0 || (p.pitch != null && p.tune));
     el.tx.textContent = !p.data ? 'Tuning' : tuning === i ? 'Done' : p.follow === 1 ? 'Pitch: bass' : p.follow === 2 ? 'Pitch: above bass'
@@ -1458,10 +1476,10 @@ function targetPad(){
   return !p.data || !p.example || empty < 0 ? state.pad : empty;
 }
 function setPadSample(i, data, sr, name, from){
-  const p = pads[i]; state.pad = i; p.libId = from ? from.id : null;
+  const p = pads[i]; stopPad(i); state.pad = i; p.libId = from ? from.id : null;
   p.data = data; p.sr = sr; p.name = name; p.example = false; p.manual = false; p.follow = 0; p.fit = 0; p.shift = null;
   if (tuning === i) tuning = -1;
-  p.pitch = detectPitch(data, sr); p.tune = p.pitch != null;
+  p.pitch = data.length / sr > LONG_SECS ? null : detectPitch(data, sr); p.tune = p.pitch != null;   /* a loop has no one note */
   bufferPad(p); paintPads(); paintSeq(); drawWave(padEls[i].cv, data); savePad(i);
   if (!from) lib.add(name, data, sr).then(it => { if (p.data !== data) return; p.libId = it.id; p.name = it.name; paintPads(); savePad(i); });
   say('Pad ' + PAD_IDS[i] + ': ' + (p.pitch == null ? 'saved, no clear note in it. Tap the button under it for choices' : 'saved, heard ' + noteName(Math.round(p.pitch), state.scale) + ', nudged in tune'));
@@ -1494,7 +1512,10 @@ $('scale').addEventListener('click', () => {
 });
 $('tone').addEventListener('click', () => openSheet('tone'));
 $('glide').addEventListener('click', () => { state.glide = !state.glide; if (ac && gate) gateOff(); paintTuning(); save(); });
-$('haptics').addEventListener('click', () => { state.haptics = !state.haptics; buzz(12); paintTuning(); save(); });
+$('swing').addEventListener('click', () => {
+  state.swing = SWINGS[(SWINGS.findIndex(w => w.v === state.swing) + 1) % SWINGS.length].v; buzz(8); paintTuning(); save();
+  say(state.swing ? 'Bounce: every second step lands a little late, for a head-nod feel' : 'Bounce off: every step is evenly spaced');
+});
 $('latch').addEventListener('click', () => { state.latch = !state.latch; if (!state.latch && ac) gateOff(); buzz(6); paintTuning(); });
 $('src').addEventListener('click', () => {
   if (ac) gateOff(); edit = -1; tuning = -1;
@@ -1516,11 +1537,13 @@ const GUIDE = [
   ['Make a beat', 'Press the play button. On the Steps tab pick Kick, Snare or Hat, then tap the 16 squares to switch hits on and off. They play left to right, top row first.'],
   ['Change the bass notes', 'Pick Bass, tap a square, then use the slider to choose its note. Tap the square again when done. While a square is selected, "Remove step" clears it.'],
   ['Change speed, drum kit, synth sound or mood', 'Open the Sound tab. Speed is how fast the beat goes. Drum kit and Synth sound open a list where a tap plays each one. Mood changes which notes are on the slider: Bright sounds happy, Dark sounds sad or tense, Simple has fewer notes and is the hardest to get wrong.'],
-  ['The other Sound settings', 'Bass: Deep plays the bass line low, Higher lifts it up. Octave − +: Bass too means the octave buttons move the bass line along with the slider, Slider only leaves the bass where it is. Bend notes makes the slider glide smoothly between notes. Vibration is the small buzz on taps.'],
-  ['Record my own sound', 'Tap Record and make a sound, up to 3 seconds, then tap Stop. Or tap Load file to pick one from your phone. It goes to an empty pad, or to the pad you picked if that one is already yours.'],
+  ['The other Sound settings', 'Bass: Deep plays the bass line low, Higher lifts it up. Octave − +: Bass too means the octave buttons move the bass line along with the slider, Slider only leaves the bass where it is. Bend notes makes the slider glide smoothly between notes. The vibration on taps can be turned off at the bottom of this guide.'],
+  ['Record my own sound', 'Tap Record and make a sound, up to 10 seconds, then tap Stop. Or tap Load file to pick one from your phone, up to 12 seconds. It goes to an empty pad, or to the pad you picked if that one is already yours.'],
   ['Find a sound I recorded before', 'Tap My sounds above the pads. Every sound you have recorded or loaded is there. Tap one to hear it, then tap A, B, C or D to put it on that pad. You can rename or delete sounds there too.'],
   ['Play my sound like an instrument', 'Tap "Slider plays" above the slider until it names your pad. Now the slider plays your sound at each note. Tap it again to go back to the synth.'],
   ['The pitch button under each pad', 'It sets how high or low that pad plays. Tap it to see the choices. As recorded leaves the sound alone. In tune nudges it to match the music. Pitch: bass makes it go up and down along with the bass line. Pitch: above bass does the same, a bit higher.'],
+  ['Make hip-hop or rap beats', 'On the Sound tab choose the Boom bap drum kit, set Speed to about 92, Mood to Dark and Bounce to Medium. Then tap squares on the Steps tab: a kick on 1 and 11, a snare on 5 and 13, and hats on every other square is a good start.'],
+  ['Use a loop', 'Tap Load file and pick a loop. Pads hold up to 12 seconds. Tap "Fit beat" to make it last a whole number of beats, then on the Steps tab put it on the first square of Samples. While a long sound plays, the button in the corner of its pad says Stop.'],
   ['Make my sound fit the beat', 'Tap "Fit beat" in the corner of a pad. The sound is stretched or squeezed to last an exact number of beats, without changing how high or low it is, and it keeps fitting if you change Speed. Tap again for a longer fit, and once more to go back to its own length. Big stretches can sound a little rough.'],
   ['Put my sound in the beat', 'On the Steps tab pick Samples. Tap the pad you want below, then tap a square. Use the slider if you want that hit on a different note.'],
   ['What 1 2 3 4 are', 'Four patterns: four different beats you can keep. Tap a number to switch to it and edit it. To copy one, open the Song tab, tap "Copy pattern", then tap the number to paste into.'],
@@ -1619,6 +1642,10 @@ function openSheet(kind){
       const d = document.createElement('details'), s = document.createElement('summary'), p = document.createElement('p');
       d.name = 'guide'; s.textContent = q; p.textContent = a; d.append(s, p); list.appendChild(d);
     }
+    const vib = document.createElement('button'); vib.className = 'mini cap'; vib.id = 'haptics';
+    const label = () => { vib.textContent = 'Vibration on taps: ' + (state.haptics ? 'On' : 'Off'); };
+    vib.addEventListener('click', () => { state.haptics = !state.haptics; buzz(12); label(); save(); });
+    label(); list.appendChild(vib);
     body.appendChild(list);
     const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
     return;
@@ -1648,7 +1675,8 @@ function openSheet(kind){
   else TONES.forEach(t => { if (t.file) want(t.file).then(drawSheet); });
 }
 /* My sounds: tap a sound to hear it, then put it on a pad, rename it or delete it */
-let libSel = null, libMode = '';
+let libSel = null, libMode = '', libSound = null;
+function stopLibSound(){ if (libSound){ try { libSound.stop(); } catch (e) {} libSound = null; } }
 function libItem(){ return lib.items && lib.items.find(x => x.id === libSel); }
 function buildLib(){
   const body = $('sheet-body'); body.textContent = ''; sheetTiles = [];
@@ -1667,7 +1695,7 @@ function buildLib(){
       b.addEventListener('click', () => {
         libSel = it.id; libMode = ''; buzz(8); pop(b, 1.06, 140); paintSheet(); buildLibBar();
         const buf = ac.createBuffer(1, it.data.length, it.sr); buf.getChannelData(0).set(it.data);
-        const s = ac.createBufferSource(); s.buffer = buf; s.connect(master); s.start();
+        stopLibSound(); const s = ac.createBufferSource(); s.buffer = buf; s.connect(master); s.start(); libSound = s;
       });
       grid.appendChild(b); sheetTiles.push({i:it.id, b, cv});
     }
@@ -1745,7 +1773,7 @@ function openTune(i){
 }
 function closeSheet(){
   if (!sheetKind) return;
-  sheetKind = null; stopPreview();
+  sheetKind = null; stopPreview(); stopLibSound();
   const sheet = $('sheet'); sheet.classList.remove('open');
   setTimeout(() => { if (!sheetKind) sheet.hidden = true; }, 170);
 }
@@ -1858,6 +1886,7 @@ async function decodeInto(i, arrayBuffer, name){
     const cut = trimSample(buf.getChannelData(0), buf.sampleRate);
     if (!cut || cut.length < 1024){ say('That came out silent. Try closer to the sound.'); return; }
     setPadSample(i, cut, buf.sampleRate, name);
+    if (buf.duration > MAX_SECS + 0.5) say('Pad ' + PAD_IDS[i] + ' kept the first ' + MAX_SECS + ' seconds of that file', 4500);
   } catch (e) { say('Couldn\'t read that sound. Try another one.'); }
 }
 $('rec').addEventListener('click', async () => {
@@ -1879,7 +1908,7 @@ $('rec').addEventListener('click', async () => {
     if (wasPlaying) start();
   };
   recorder = mr; mr.start(); toast = ''; paintRec();
-  recStop = setTimeout(() => { if (recorder === mr) mr.stop(); }, 3000);
+  recStop = setTimeout(() => { if (recorder === mr) mr.stop(); }, 10000);
 });
 $('file').addEventListener('change', async e => {
   const f = e.target.files && e.target.files[0]; if (!f) return;
