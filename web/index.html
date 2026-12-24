@@ -191,6 +191,13 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .pad.empty .pad-name{color:var(--mute)}
 .tune{flex:none; height:20px; border-radius:7px; background:var(--panel); border:1px solid var(--line); font-family:var(--font-mono); font-size:10px; color:var(--mute);
   display:flex; align-items:center; justify-content:center; gap:5px}
+.padcell{position:relative}
+.fit{position:absolute; right:5px; top:5px; z-index:2; height:22px; padding:0 7px; border-radius:999px; background:color-mix(in srgb, var(--ink) 70%, transparent); border:1px solid var(--line);
+  font-family:var(--font-mono); font-size:9.5px; color:var(--mute); white-space:nowrap}
+.fit::before{content:""; position:absolute; inset:-5px -5px -6px -8px}
+.fit[aria-pressed="true"]{color:var(--text); border-color:var(--pads); background:color-mix(in srgb, var(--pads) 22%, var(--ink))}
+.pad-ex{right:auto !important; left:24px}
+@media (max-height:640px), (max-width:379px){ .pad-ex{display:none} .fit{top:3px; right:3px; height:20px; padding:0 6px; font-size:9px} }
 .tune i{width:6px; height:6px; border-radius:50%; background:var(--line)}
 .tune[aria-pressed="true"]{color:var(--text); border-color:var(--pads)}
 .tune[aria-pressed="true"] i{background:var(--pads); box-shadow:0 0 6px var(--pads)}
@@ -394,18 +401,20 @@ function detectPitch(d, sr){
   clear.sort((x, y) => x - y);
   return clear[clear.length >> 1];
 }
-/* Changes a sound's pitch by a ratio without changing how long it lasts.
+/* Changes a sound's pitch by a ratio without changing how long it lasts, and can also make it
+   longer or shorter (stretch 2 = twice as long) without changing its pitch.
    It first stretches the sound in time by overlapping short slices, each placed where it lines up best
-   with the one before, then reads the stretched sound back faster or slower by the same ratio. */
-function wsolaShift(x, sr, ratio){
+   with the one before, then reads the stretched sound back faster or slower by the pitch ratio. */
+function wsolaShift(x, sr, ratio, stretch){
+  const st = stretch > 0 ? stretch : 1, R = ratio * st;
   const n = x.length, F = 2 * Math.round(sr * 0.0125), H = F >> 1, tol = Math.round(sr * 0.01);
-  if (n < F * 3 || Math.abs(ratio - 1) < 0.002) return x.slice();
-  const m = Math.round(n * ratio), y = new Float32Array(m + F * 2), win = new Float32Array(F);
+  if (n < F * 3 || (Math.abs(ratio - 1) < 0.002 && Math.abs(st - 1) < 0.002)) return x.slice();
+  const m = Math.round(n * R), y = new Float32Array(m + F * 2), win = new Float32Array(F);
   for (let i = 0; i < F; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / F);
   for (let i = 0; i < F; i++) y[i] += x[i] * (i < H ? 1 : win[i]);
   let prev = 0;
   for (let k = 1; k * H < m; k++){
-    const ideal = Math.round(k * H / ratio), nat = prev + H;
+    const ideal = Math.round(k * H / R), nat = prev + H;
     const lo = Math.max(0, ideal - tol), hi = Math.min(n - F, ideal + tol);
     let best = Math.max(0, Math.min(n - F, ideal));
     if (hi >= lo && nat + H <= n){
@@ -421,9 +430,9 @@ function wsolaShift(x, sr, ratio){
     for (let i = 0; i < F; i++) y[o + i] += x[best + i] * win[i];
     prev = best;
   }
-  const out = new Float32Array(n), fade = Math.min(n >> 1, Math.round(sr * 0.005));
-  for (let j = 0; j < n; j++){ const pos = j * ratio, i = Math.floor(pos), f = pos - i; out[j] = y[i] + (y[i + 1] - y[i]) * f; }
-  for (let i = 0; i < fade; i++) out[n - 1 - i] *= i / fade;
+  const N = Math.round(n * st), out = new Float32Array(N), fade = Math.min(N >> 1, Math.round(sr * 0.005));
+  for (let j = 0; j < N; j++){ const pos = j * ratio, i = Math.floor(pos), f = pos - i; out[j] = y[i] + ((y[i + 1] || 0) - y[i]) * f; }
+  for (let i = 0; i < fade; i++) out[N - 1 - i] *= i / fade;
   return out;
 }
 /* Cuts silence off both ends, caps the length, and evens out the level. Null when it is all silence. */
@@ -662,7 +671,7 @@ function savePad(i){
   clearTimeout(saveTimers[i]);
   saveTimers[i] = setTimeout(() => {
     const p = pads[i]; if (!p.data || p.example) return;
-    Promise.resolve().then(() => padStore.put(i, {name:p.name, sr:p.sr, pitch:p.pitch, manual:!!p.manual, tune:!!p.tune, follow:p.follow || 0, libId:p.libId, pcm:toPcm(p.data)}))
+    Promise.resolve().then(() => padStore.put(i, {name:p.name, sr:p.sr, pitch:p.pitch, manual:!!p.manual, tune:!!p.tune, follow:p.follow || 0, fit:p.fit || 0, libId:p.libId, pcm:toPcm(p.data)}))
       .catch(() => { if (!saveWarned){ saveWarned = true; say('This phone would not save that sample. It stays until you close the app.', 6000); } });
   }, 250);
 }
@@ -676,7 +685,7 @@ function restorePads(){
       const p = pads[i]; p.libId = r.libId;
       p.name = String(r.name || 'My sample').slice(0, 24); p.data = data; p.sr = r.sr; p.example = false; p.shift = null; p.buf = null;
       p.pitch = typeof r.pitch === 'number' && isFinite(r.pitch) ? r.pitch : null; p.manual = !!r.manual;
-      p.tune = !!r.tune && p.pitch != null; p.follow = r.follow === 1 || r.follow === 2 ? r.follow : 0;
+      p.tune = !!r.tune && p.pitch != null; p.follow = r.follow === 1 || r.follow === 2 ? r.follow : 0; p.fit = FITS.includes(r.fit) ? r.fit : 0;
       bufferPad(p); any = true;
       if (p.libId == null) lib.add(p.name, p.data, p.sr).then(it => { p.libId = it.id; p.name = it.name; paintPads(); savePad(i); });   /* a pad saved before the library existed */
     }
@@ -863,35 +872,50 @@ function padSemis(p, deg, bass){
   }
   return padSemis0(p);
 }
+/* Fit to the beat: a pad can be set to last a whole number of beats, whatever the speed.
+   p.fit counts sixteenth steps (4 = one beat); 0 leaves the sound at its own length. */
+const FITS = [1, 2, 4, 8, 16, 32];
+const fitSecs = steps => steps * 15 / state.bpm;
+const fitName = steps => steps === 1 ? '¼ beat' : steps === 2 ? '½ beat' : steps === 4 ? '1 beat' : (steps / 4) + ' beats';
+function padStretch(p){
+  if (!p.fit || !p.data) return 1;
+  return Math.max(0.4, Math.min(2.5, fitSecs(p.fit) / (p.data.length / p.sr)));
+}
+/* the lengths this sound can reach without being squeezed or pulled to more than double or less than half */
+function fitChoices(p){
+  const nat = p.data.length / p.sr;
+  return FITS.filter(f => { const r = fitSecs(f) / nat; return r >= 0.5 && r <= 2; });
+}
 /* The shifting runs in a background worker so the beat never stutters. Results are kept per pad and shift. */
 let shifter = null, shiftSeq = 0;
 const shiftJobs = new Map();
-function shiftWork(data, sr, ratio){
+function shiftWork(data, sr, ratio, stretch){
   return new Promise(resolve => {
     if (shifter === null){
       try {
-        const src = wsolaShift.toString() + ';onmessage=function(e){var m=e.data,o=wsolaShift(m.data,m.sr,m.ratio);postMessage({id:m.id,out:o},[o.buffer]);};';
+        const src = wsolaShift.toString() + ';onmessage=function(e){var m=e.data,o=wsolaShift(m.data,m.sr,m.ratio,m.stretch);postMessage({id:m.id,out:o},[o.buffer]);};';
         shifter = new Worker(URL.createObjectURL(new Blob([src], {type:'text/javascript'})));
         shifter.onmessage = e => { const done = shiftJobs.get(e.data.id); shiftJobs.delete(e.data.id); if (done) done(e.data.out); };
         shifter.onerror = () => { shifter = false; shiftJobs.forEach(done => done(null)); shiftJobs.clear(); };
       } catch (err) { shifter = false; }
     }
-    if (shifter){ const id = ++shiftSeq; shiftJobs.set(id, resolve); shifter.postMessage({id, data, sr, ratio}); }
-    else setTimeout(() => resolve(wsolaShift(data, sr, ratio)), 0);   /* no worker here: do it between frames */
+    if (shifter){ const id = ++shiftSeq; shiftJobs.set(id, resolve); shifter.postMessage({id, data, sr, ratio, stretch}); }
+    else setTimeout(() => resolve(wsolaShift(data, sr, ratio, stretch)), 0);   /* no worker here: do it between frames */
   });
 }
 /* the pad's sound moved by this many semitones, or null while it is still being made */
 function shifted(p, semis){
-  const key = Math.round(semis * 20) / 20;
-  if (Math.abs(key) < 0.05) return p.buf;
-  if (!ac || !p.data || Math.abs(key) > 24) return null;
+  const semi = Math.round(semis * 20) / 20, st = Math.round(padStretch(p) * 200) / 200;
+  if (Math.abs(semi) < 0.05 && st === 1) return p.buf;
+  if (!ac || !p.data || Math.abs(semi) > 24) return null;
+  const key = semi + '@' + st;
   if (!p.shift) p.shift = new Map();
   const hit = p.shift.get(key);
   if (hit) return hit === 'wait' ? null : hit;
   if (p.shift.size > 40){ for (const [k, v] of p.shift){ if (v !== 'wait'){ p.shift.delete(k); break; } } }
   p.shift.set(key, 'wait');
   const sound = p.data;
-  shiftWork(sound, p.sr, Math.pow(2, key / 12)).then(out => {
+  shiftWork(sound, p.sr, Math.pow(2, semi / 12), st).then(out => {
     if (p.data !== sound || !p.shift) return;          /* the pad was re-recorded meanwhile */
     if (!out){ p.shift.delete(key); return; }
     const buf = ac.createBuffer(1, out.length, p.sr); buf.getChannelData(0).set(out);
@@ -1152,8 +1176,21 @@ pads.forEach((p, i) => {
     paintPads(); paintSeq(); savePad(i);
     if (tuning < 0){ audio(); playPad(i, ac.currentTime + 0.01, -1, playing ? bassAt(state.tracks, Math.max(0, shown)) : -1); }
   });
-  cell.append(b, tn); $('bank').appendChild(cell);
-  padEls.push({b, cv, ex, nm, tn, tx});
+  /* the small button on a pad makes its sound last a whole number of beats */
+  const ft = document.createElement('button'); ft.className = 'fit'; ft.id = 'fit-' + i;
+  ft.addEventListener('click', () => {
+    if (!p.data) return;
+    buzz(6);
+    const id = 'Pad ' + PAD_IDS[i], opts = fitChoices(p);
+    if (!opts.length && !p.fit){ say(id + ' is too ' + (p.data.length / p.sr < 0.3 ? 'short' : 'long') + ' to stretch to the beat at this speed'); return; }
+    const at = opts.indexOf(p.fit);
+    p.fit = !p.fit ? opts[0] : at >= 0 && at < opts.length - 1 ? opts[at + 1] : 0;
+    say(p.fit ? id + ' is stretched to last exactly ' + fitName(p.fit) + ', and stays that way if you change the speed' : id + ' is back to its own length');
+    paintPads(); savePad(i); warm();
+    audio(); playPad(i, ac.currentTime + 0.01, -1, playing ? bassAt(state.tracks, Math.max(0, shown)) : -1);
+  });
+  cell.append(b, ft, tn); $('bank').appendChild(cell);
+  padEls.push({b, cv, ex, nm, tn, tx, ft});
 });
 
 /* ---------- painting ---------- */
@@ -1313,6 +1350,8 @@ function paintPads(){
     el.nm.textContent = p.name; el.ex.textContent = p.example ? 'example' : '';
     el.b.setAttribute('aria-label', 'Pad ' + PAD_IDS[i] + ', ' + p.name);
     el.tn.disabled = !p.data;
+    el.ft.hidden = !p.data; el.ft.textContent = p.fit ? fitName(p.fit) : 'Fit beat'; el.ft.setAttribute('aria-pressed', !!p.fit);
+    el.ft.setAttribute('aria-label', 'Length of pad ' + PAD_IDS[i] + ': ' + (p.fit ? fitName(p.fit) : 'its own length') + '. Tap to change.');
     el.tn.setAttribute('aria-pressed', tuning === i || p.follow > 0 || (p.pitch != null && p.tune));
     el.tx.textContent = !p.data ? 'Tuning' : tuning === i ? 'Done' : p.follow === 1 ? (p.pitch == null ? 'Moves with bass' : 'Copies bass note') : p.follow === 2 ? (p.pitch == null ? 'Moves above bass' : 'Harmony with bass')
       : p.pitch == null || !p.tune ? 'As recorded' : p.manual ? 'Your note · ' + noteName(Math.round(p.pitch), state.scale)
@@ -1398,7 +1437,7 @@ function targetPad(){
 }
 function setPadSample(i, data, sr, name, from){
   const p = pads[i]; state.pad = i; p.libId = from ? from.id : null;
-  p.data = data; p.sr = sr; p.name = name; p.example = false; p.manual = false; p.follow = 0; p.shift = null;
+  p.data = data; p.sr = sr; p.name = name; p.example = false; p.manual = false; p.follow = 0; p.fit = 0; p.shift = null;
   if (tuning === i) tuning = -1;
   p.pitch = detectPitch(data, sr); p.tune = p.pitch != null;
   bufferPad(p); paintPads(); paintSeq(); drawWave(padEls[i].cv, data); savePad(i);
@@ -1417,8 +1456,10 @@ $('act').addEventListener('click', () => {
     paintSeq();
   } else if (view === 'chain'){ copyArmed = !copyArmed; paintBar(); paintBench(); paintStatus(); }
 });
-$('bpm-down').addEventListener('click', () => { state.bpm = Math.max(60, state.bpm - 4); paintTuning(); save(); });
-$('bpm-up').addEventListener('click', () => { state.bpm = Math.min(180, state.bpm + 4); paintTuning(); save(); });
+let fitTimer = 0;
+const refit = () => { clearTimeout(fitTimer); fitTimer = setTimeout(warm, 350); };   /* fitted pads need remaking at the new speed */
+$('bpm-down').addEventListener('click', () => { state.bpm = Math.max(60, state.bpm - 4); paintTuning(); save(); refit(); });
+$('bpm-up').addEventListener('click', () => { state.bpm = Math.min(180, state.bpm + 4); paintTuning(); save(); refit(); });
 $('oct-down').addEventListener('click', () => setOct(state.oct - 1));
 $('oct-up').addEventListener('click', () => setOct(state.oct + 1));
 $('follow').addEventListener('click', () => { state.follow = !state.follow; if (state.follow) state.backOct = state.oct; paintTuning(); save(); });
@@ -1458,6 +1499,7 @@ const GUIDE = [
   ['Find a sound I recorded before', 'Tap My sounds above the pads. Every sound you have recorded or loaded is there. Tap one to hear it, then tap A, B, C or D to put it on that pad. You can rename or delete sounds there too.'],
   ['Play my sound like an instrument', 'Tap "Slider plays" above the slider until it names your pad. Now the slider plays your sound at each note. Tap it again to go back to the synth.'],
   ['The tuning button under each pad', 'Each tap changes how the pad is pitched. As recorded leaves the sound alone. In tune nudges it to the closest note that fits the music. Copies bass note makes each hit play whatever note the bass line is on right then. Harmony with bass plays a higher note that blends with the bass. If no note was heard in your sound, one more tap lets you pick its note by ear with the slider.'],
+  ['Make my sound fit the beat', 'Tap "Fit beat" in the corner of a pad. The sound is stretched or squeezed to last an exact number of beats, without changing how high or low it is, and it keeps fitting if you change Speed. Tap again for a longer fit, and once more to go back to its own length. Big stretches can sound a little rough.'],
   ['Put my sound in the beat', 'On the Steps tab pick Samples. Tap the pad you want below, then tap a square. Use the slider if you want that hit on a different note.'],
   ['What 1 2 3 4 are', 'Four patterns: four different beats you can keep. Tap a number to switch to it and edit it. To copy one, open the Song tab, tap "Copy pattern", then tap the number to paste into.'],
   ['Make a song', 'On the Song tab tap + to add the pattern picked up top, in the order you want. Tap a number in the list to remove it. Turn on Song next to the pattern numbers and press play: each pattern plays once, then the list repeats.'],
