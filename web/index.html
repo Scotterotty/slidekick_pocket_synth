@@ -162,6 +162,9 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 
 .libgrp{overflow-y:auto; scrollbar-width:none}
 .libgrp::-webkit-scrollbar{display:none}
+.tonetabs{flex:none; display:grid; grid-template-columns:repeat(3, 1fr); gap:6px}
+.tonetabs button{height:38px; border-radius:10px; font-size:13px; font-weight:600}
+.tonetabs button[aria-selected="true"]{color:var(--ink); background:var(--lead); border-color:var(--lead)}
 .opts.lib{flex:none; grid-auto-rows:56px}
 .libempty,.libhint{margin:0; font-size:13px; line-height:1.45; color:var(--mute)}
 .libbar{flex:none; display:flex; flex-direction:column; gap:6px}
@@ -531,7 +534,15 @@ const TONES = [
   {name:"Voxy bass", kind:'smp', trim:-4.2, file:'tones/voxy.wav', ref:60.04},
   {name:"Woodsy bass", kind:'smp', trim:0.5, file:'tones/woodsy.wav', ref:59.92},
   {name:"Thick bass", kind:'smp', trim:0, file:'tones/thick.wav', ref:59.91},
-  {name:"Trance bass", kind:'smp', trim:2.5, file:'tones/trance.wav', ref:59.96}
+  {name:"Trance bass", kind:'smp', trim:2.5, file:'tones/trance.wav', ref:59.96},
+  /* hip-hop. Added at the end so saved choices keep their places. slide = how long the note takes to glide, vib = wobble in cents */
+  {name:"G-funk whine", kind:'osc', hip:true, trim:-2, type:'sawtooth', cut:2100, gain:0.2, q:4, slide:0.07, vib:22},
+  {name:"Rhodes keys", kind:'smp', hip:true, trim:-9, file:'tones/rhodes.wav', ref:62.05},
+  {name:"Upright bass", kind:'smp', hip:true, trim:-7.5, file:'tones/upright.wav', ref:60.04},
+  {name:"808 boom", kind:'smp', hip:true, trim:-7, file:'tones/sub808.wav', ref:60},
+  {name:"Brass stab", kind:'smp', hip:true, trim:-11, file:'tones/brass.wav', ref:60},
+  {name:"Orch hit", kind:'smp', hip:true, trim:-10.5, file:'tones/orch.wav', ref:60},
+  {name:"Vibes", kind:'smp', hip:true, trim:-7.8, file:'tones/vibes.wav', ref:72}
 ];
 /* Bounce: how late every second step plays, as part of a step. This is what producers call swing. */
 const SWINGS = [{v:0, name:'Straight'}, {v:0.16, name:'Light'}, {v:0.32, name:'Medium'}, {v:0.48, name:'Heavy'}];
@@ -763,8 +774,10 @@ function audio(){
     d.delayTime.value = 0.28; fb.gain.value = 0.3; wet.gain.value = 0.22;
     v.connect(d); d.connect(fb); fb.connect(d); d.connect(wet); wet.connect(front);
     echoIn = d;
+    const lfo = ac.createOscillator(), vib = ac.createGain();
+    lfo.frequency.value = 5.6; vib.gain.value = 0; lfo.connect(vib); vib.connect(o1.detune); vib.connect(o2.detune); lfo.start();
     o1.start(); o2.start();
-    lead = {o1, o2, f, v};
+    lead = {o1, o2, f, v, vib};
     applyTone();
     const hz = mtof(leadMidi); o1.frequency.value = hz; o2.frequency.value = hz;
     pads.forEach(bufferPad);
@@ -842,7 +855,7 @@ function applyTone(){
   if (!lead) return;
   if (t.kind === 'wave'){ const pw = periodic(t); lead.o1.setPeriodicWave(pw); lead.o2.setPeriodicWave(pw); }
   else lead.o1.type = lead.o2.type = t.type;
-  lead.f.Q.value = t.q; lead.f.frequency.value = t.cut;
+  lead.f.Q.value = t.q; lead.f.frequency.value = t.cut; lead.vib.gain.value = t.vib || 0;
 }
 function noiseHit(t, dur, type, freq, vol, q){
   const s = ac.createBufferSource(); s.buffer = noiseBuf;
@@ -1060,9 +1073,9 @@ function setLead(m, idx){
   if (edit >= 0) applyEdit(idx);
   if (tuning >= 0) applyTuning(idx);
   if (ac && lead){
-    const t = ac.currentTime, hz = mtof(m), tc = state.glide ? 0.008 : 0.014;
+    const t = ac.currentTime, hz = mtof(m), tc = tone().slide && gate ? tone().slide : state.glide ? 0.008 : 0.014;
     lead.o1.frequency.setTargetAtTime(hz, t, tc); lead.o2.frequency.setTargetAtTime(hz, t, tc);
-    if (!sampled()) lead.v.gain.setTargetAtTime(tone().gain * fromDb(tone().trim + lowLift(m)), t, 0.02);
+    if (gate && !sampled()) lead.v.gain.setTargetAtTime(tone().gain * fromDb(tone().trim + lowLift(m)), t, 0.02);
     if (gate && sampled()){
       if (state.glide && padVoice) padVoice.s.playbackRate.setTargetAtTime(leadPadRate(m), t, 0.01);
       else if (changed){ stopPadVoice(); startPadVoice(); }
@@ -1543,6 +1556,8 @@ const GUIDE = [
   ['Play my sound like an instrument', 'Tap "Slider plays" above the slider until it names your pad. Now the slider plays your sound at each note. Tap it again to go back to the synth.'],
   ['The pitch button under each pad', 'It sets how high or low that pad plays. Tap it to see the choices. As recorded leaves the sound alone. In tune nudges it to match the music. Pitch: bass makes it go up and down along with the bass line. Pitch: above bass does the same, a bit higher.'],
   ['Make hip-hop or rap beats', 'On the Sound tab choose the Boom bap drum kit, set Speed to about 92, Mood to Dark and Bounce to Medium. Then tap squares on the Steps tab: a kick on 1 and 11, a snare on 5 and 13, and hats on every other square is a good start.'],
+  ['Find hip-hop sounds', 'On the Sound tab tap Synth sound, then the Hip-hop tab. For the classic whistling G-funk lead choose G-funk whine, hold the slider and drag up and down. For bass, choose 808 boom or Upright bass and tap Octave minus once or twice.'],
+  ['Sound credits', 'Rhodes keys: jRhodes3d by J. Learman, licensed CC BY. Upright bass: D. Smolken, public domain (CC0). Other recorded sounds: Sonic Pi and WaveEdit, public domain (CC0).'],
   ['Use a loop', 'Tap Load file and pick a loop. Pads hold up to 12 seconds. Tap "Fit beat" to make it last a whole number of beats, then on the Steps tab put it on the first square of Samples. While a long sound plays, the button in the corner of its pad says Stop.'],
   ['Make my sound fit the beat', 'Tap "Fit beat" in the corner of a pad. The sound is stretched or squeezed to last an exact number of beats, without changing how high or low it is, and it keeps fitting if you change Speed. Tap again for a longer fit, and once more to go back to its own length. Big stretches can sound a little rough.'],
   ['Put my sound in the beat', 'On the Steps tab pick Samples. Tap the pad you want below, then tap a square. Use the slider if you want that hit on a different note.'],
@@ -1554,6 +1569,10 @@ const GUIDE = [
   ['Is my work saved?', 'Yes. Your patterns, song, settings and every sound you record or load are saved on this phone.']
 ];
 
+/* the synth sounds come in three tabs */
+const TONE_TABS = [{name:'Hip-hop', about:'Sounds for rap and hip-hop beats'}, {name:'Keeps going', about:'Keep sounding while you hold'}, {name:'Rings out', about:'Ring once and fade, like a bell'}];
+const toneGroup = t => t.hip ? 0 : t.kind === 'smp' ? 2 : 1;
+let toneTab = 0;
 /* ---------- picker: one sheet for drum kits and synth tones; a tap chooses and plays a preview ---------- */
 let sheetKind = null, sheetTiles = [], pvTimers = [];
 const SHAPES = {sawtooth:i => 2 * i / 255 - 1, square:i => (i < 128 ? 0.8 : -0.8), triangle:i => 1 - 4 * Math.abs(i / 255 - 0.5)};
@@ -1609,17 +1628,23 @@ function previewKit(){
     drum('kick', t); drum('hat', t + 0.13); drum('snare', t + 0.26); drum('hat', t + 0.39);
   });
 }
-function stopPreview(){ pvTimers.forEach(clearTimeout); pvTimers = []; if (ac && gate) gateOff(); }
+let pvHome = null;   /* the slider note to return to after a preview */
+function stopPreview(){
+  pvTimers.forEach(clearTimeout); pvTimers = [];
+  if (ac && gate) gateOff();
+  if (pvHome != null){ const h = Math.min(pvHome, segCount() - 1); pvHome = null; setLead(midiFor(h, state.oct, state.scale), h); }
+}
 function previewTone(){
   stopPreview();
   const tn = tone();
   const go = () => {
-    const home = state.idx, top = segCount() - 1, at = d => midiFor(Math.min(d, top), state.oct, state.scale);
+    stopPreview(); pvHome = state.idx;
+    const top = segCount() - 1, at = d => midiFor(Math.min(d, top), state.oct, state.scale);
     setLead(at(0), 0); gateOn();
     pvTimers = [
       setTimeout(() => setLead(at(2), Math.min(2, top)), 170),
       setTimeout(() => setLead(at(4), Math.min(4, top)), 340),
-      setTimeout(() => { gateOff(); setLead(at(home), home); }, 640)
+      setTimeout(stopPreview, 640)
     ];
   };
   if (tn.kind !== 'smp'){ go(); return; }
@@ -1631,8 +1656,9 @@ function choose(i, tile){
   else { stopPreview(); state.src = 'synth'; state.tone = i; applyTone(); paintTuning(); save(); previewTone(); }
   buzz(8); pop(tile, 1.07, 150); paintSheet();
 }
-function openSheet(kind){
+function openSheet(kind, keepTab){
   audio(); sheetKind = kind; sheetTiles = [];
+  if (kind === 'tone' && !keepTab) toneTab = toneGroup(tone());   /* open on the tab holding the current sound */
   const body = $('sheet-body'); body.textContent = '';
   $('sheet-hint').textContent = kind === 'help' ? '' : 'Tap to hear and choose';
   $('sheet-title').textContent = kind === 'kit' ? 'Drum kit' : kind === 'tone' ? 'Synth sound' : 'How do I…?';
@@ -1652,9 +1678,19 @@ function openSheet(kind){
   }
   const all = (kind === 'kit' ? KITS : TONES).map((_, i) => i);
   const groups = kind === 'kit' ? [{label:'', items:all}]
-    : [{label:'Keep sounding while you hold', items:all.filter(i => TONES[i].kind !== 'smp')}, {label:'Ring once and fade, like a bell', items:all.filter(i => TONES[i].kind === 'smp')}];
+    : [{label:TONE_TABS[toneTab].about, items:all.filter(i => toneGroup(TONES[i]) === toneTab)}];
   for (const grp of groups){
     const sec = document.createElement('div'); sec.className = 'grp'; sec.style.flexGrow = Math.ceil(grp.items.length / 3);
+    if (kind === 'tone'){
+      const tabs = document.createElement('div'); tabs.className = 'tonetabs'; tabs.setAttribute('role', 'tablist');
+      TONE_TABS.forEach((tab, n) => {
+        const t = document.createElement('button'); t.className = 'cap'; t.id = 'tonetab-' + n; t.textContent = tab.name;
+        t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', n === toneTab);
+        t.addEventListener('click', () => { if (n === toneTab) return; stopPreview(); toneTab = n; buzz(6); openSheet('tone', true); });
+        tabs.appendChild(t);
+      });
+      body.appendChild(tabs);
+    }
     if (grp.label){ const l = document.createElement('span'); l.className = 'lbl'; l.textContent = grp.label; sec.appendChild(l); }
     const grid = document.createElement('div'); grid.className = 'opts'; grid.setAttribute('role', 'radiogroup');
     for (const i of grp.items){
