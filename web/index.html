@@ -86,6 +86,11 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .help:disabled{opacity:.35; cursor:default}
 #undo{font-family:var(--font-body); font-size:17px; color:var(--text)}
 .help{flex:none; width:30px; height:30px; border-radius:50%; font-family:var(--font-display); font-size:13px; font-weight:700; color:var(--lead)}
+.choices{display:flex; flex-direction:column; gap:6px}
+.choice{display:flex; flex-direction:column; align-items:flex-start; gap:2px; padding:8px 12px; border-radius:10px; text-align:left}
+.choice b{font-size:14px}
+.choice span{font-size:12.5px; line-height:1.35; color:var(--mute)}
+.choice[aria-pressed="true"]{border-color:var(--pads); box-shadow:0 0 10px color-mix(in srgb, var(--pads) 35%, transparent)}
 .guide{display:flex; flex-direction:column; gap:6px}
 .guide details{border-radius:10px; background:var(--panel); border:1px solid var(--line)}
 .guide details[open]{border-color:var(--lead)}
@@ -473,6 +478,19 @@ function exKnock(sr){
     a[i] = y * env; }
   return normalize(a);
 }
+/* How much to turn a recorded sound up or down so that all pads play about as loud as each other.
+   Looks at its loudest stretch, ignoring the deep bass a phone speaker can't play. */
+function soundLevel(x, sr){
+  const a = Math.exp(-2 * Math.PI * 250 / sr), n = Math.min(x.length, Math.round(sr * 0.3));
+  const y = new Float32Array(x.length); let px = 0, py = 0, sum = 0, top = 0;
+  for (let i = 0; i < x.length; i++){
+    py = a * (py + x[i] - px); px = x[i]; y[i] = py; sum += py * py;
+    if (i >= n) sum -= y[i - n] * y[i - n];
+    if (i >= n - 1 && sum > top) top = sum;
+  }
+  const rms = Math.sqrt(top / Math.max(1, n));
+  return rms > 0 ? Math.max(0.6, Math.min(2.4, 0.2 / rms)) : 1;
+}
 /*PURE-END*/
 
 const KITS = [
@@ -491,25 +509,25 @@ const KITS = [
 /* Lead tones. osc: a plain oscillator. wave: one cycle from a public-domain WaveEdit bank, played as an oscillator.
    smp: a public-domain note from the Sonic Pi set, replayed faster or slower; ref is its measured pitch moved by whole octaves. */
 const TONES = [
-  {name:'Buzz',   kind:'osc', type:'sawtooth', cut:2600, gain:0.22, q:5},
-  {name:'Hollow', kind:'osc', type:'square',   cut:1900, gain:0.17, q:3},
-  {name:'Soft',   kind:'osc', type:'triangle', cut:5200, gain:0.42, q:1},
-  {name:"Organ", kind:'wave', cut:5200, gain:0.2, q:1, data:'Ivom2/XDs7SEpwmmEJ+4kOeQbZdbmHydtJ81k++LvpLpl0Og36//tJq1zcJ5zoXQlNM+zWi5bbBNtP61Sr0vyGXG0sU/1Bzh++kN9p/18Omh6uTytfc3AwsN7QYTAroEpv2O8Q3mWswxroqgY5hnjz6Q2Y4vhBuFSpBZlCiYYZrDjAyA9oQ1jWaXUKpytFu0ur5dzAbRLNdE2BbJY761wQbEwMpw2qPhc+br+awNNxmgJtEq+CCyIEQrBzFCOZ5BpjlLL5wwei0UJGccoQf25/TVt80LxcfG/srBw1LCy8yL0b7URNt41SvMYdMs31/o7PgyBM8CcQnQFsQZmRmLFQUAgepz5kjmPOma9jz92vsfB6wX3yCrLOEzkyrHJE4rgC5AM7o9SjwMNUU5/zpUMhcqFBhq+KTj+NuS0m/Pv9Blxm6+ycYDz8fUWt8T3znVa9nT5mDyIAaZGWgemyVLNQY8Vz6oQfY2xyffKAUvrzNSQbFLmEu8VaVo1nIUe/9/SHOqZeRnsWvAb/B623szcc5vpXCnZ4Jf21GxM/4Zfg5kAlD7+f0d+QHz0/xWCCYNahUaFm0K/gkRFu4ezSs6OqY53TfCQg1KvkudT6NGzjJ4LIcvkzE/PXFKDEssUMhfImhObR1012xWYJFir2edaCtvRW8QYfBZiVh8S8I7aSU='},
-  {name:"Bells", kind:'wave', cut:5200, gain:0.2, q:1, data:'AYAzllGhZqaLraGxO7bduSa+5r+sxObG9sa4zpHNscw21a/WxtP508vb3t+02+jbRdto4eXpR+Wr4zXkc+I45i/u9fOU7XPqsO0e6f3poe1U8tT7wvoM9FzxPvRT9Gfuz/Lo9WP2QAHaBW4Dcv5g+Uv7Pf0R/Rr3VvYt/yv9y/7/CacO6g9fDDMHAALy/1wEhgNmA3j/qPZS/ZQDRgCwAJAHBBHvEnEUzxOZDFYLUQYtA3gJTwm0CPEJOwem/yv8HgfjCq0GSge1BugOZBi2GRUc4hyqGowT5RA8EQ0I5AivD/8Nrg1HDCAMkwqBA4v9wfwVCOYMzAb6CL4H5gYVEEkZ6B6HHngg9SFYHwoeRhW7Eg0WTwzJBcEIeA15DrMMkQ7wCr8JOQtbA+/+Vvlj9X//OwhxB0cBzAHcAwX+VQJCCuAPzBipGMYXsBqIG74bZxrqGZoQwQn4EAkOiQXyAc4ATQYzCfoIjQcjCMYKwgVYCKwMhQRmAV3/gPnl9vb7oAi0DdIM/QYaAHUF0gMB/foANwV2CWMPqBfpGsAX1BxUH7of0iJZHi8feCCJFy0QhhEmGEwTBAvbCEcCrwQTDM0NjhCaDSwKEAsTDXELWQWJC/gO3gTUAAj9mviE9ZbwkfE294gBqQYABqUHlv6I+r4DjwQFAB/9oACgBroK0xI='},
-  {name:"E. guitar", kind:'wave', cut:5200, gain:0.2, q:1, data:'PaE9oVeXV5cRkBGQxovGi66KsormjNqMQZJXkjiaGZqlo8ejrq2Uree29LYrvyu/DsYGxgjMDMwR0RnRlNWH1SXZLtnO28rb5tzi3D7cR9wG2gHaktaS1sjSzdJRz0jP18zgzN3L1MuWzJ/MN883z6jToNMB2hLaI+IN4l3rbus69TH1jv6O/uIG6wbfDdYNGxMkEyoXHRe5GcoZtRukG2ocdxwlHCUcbhpcGiUXPxfWErwSIQ0uDZ0GoQZU/0P/p/e49yXwHPC76bbpROVN5TnkNeRj51/nK+8z72z7Y/t7C38LMx48Hr0yozIXRzZHUVo3Wn9qkGq0drR2D37+fe1//39pfGB8wXPGc9xm4GYeVxFXHkYmRuc15zXUJ9AnQh1KHcYWvhZvFG8U+BUFFu8a2RrhIvci8S3kLa07sju5S71LW1xWXNxr3Gvhd+Z3kH6IfgB/BX/5eAJ5h216ba9dvF3DSrZKATYFNn0ggiCZC5QLdvh++FXoUehU3Evc9NQB1YPSe9JR1FnUjdmJ2THhMeEv6ibqYPN289T7uvtsAoYCrgaZBiEILgjeBtEGYgN3A6j+jv6S+aj5AvX19FvxW/Gl7qnu8uzy7AXsAOyM65DrXetY6/Hq8er76f/p8ufy52nkZORP30/f4Njp2O3R4NEXyyzLXcVExf3AEsE='},
-  {name:"Mellow", kind:'wave', cut:5200, gain:0.2, q:1, data:'JQFbBaAJ0g0XEkkWgxquHtUi6Sb2KvMu5DK+No46PD7iQWRF1kgqTGxPj1KlVZxYg1tLXgBhj2MLZmNoqGrObOBu0XCpcmR0/XV4d894Dnoxez58M30MfsR+WH+8f/h//3/vf7F/dX8if8Z+bX7lfV19jnyve416YHkUeM52jHVfdDNzEnLRcHpv620obDhqImj4ZdBjrGGiX6Bdslu7WcdXvVWpU4hRYU9BTR1LDkn/RvBE6kLNQLg+lTxuOko4IzYLNPcx8C/tLe0r+SkFKBomOyRbIo8gwx7+HEQbghnPFxYWYxS5EgYRbQ/JDS0Mmwr8CHYH4AVZBM8CTQHB/0L+sfwm+5f5+/ds9tD0QfOr8SHwke797HLrz+k26Ivm3OQs42/htt/v3SzcZdqT2MbW79QS0zbRTc9izW7LaMljx0rFNcMSwfq+2rzOury4vLa8tMKywrDQrtOs36rrqPemE6UlozuhTp9VnV2bVZlgl2CVjJPCkSeQr45djSyMFosPihCJI4gnh0eGXIWQhNKDKIOXgiKCwoF6gVaBQoFXgYiB3IFbgvKCu4ORhJ6FtIb6h1aJz4pwjCCO+o/lkeCTAJYnmG2aypxDn9ihlaRnp2CqcK2fsNuzMLeZugu+oME5xfHIt8yd0IXUnNig3NXg+eQ46XbttvH/9UP6if4='},
-  {name:"Bowed", kind:'wave', cut:5200, gain:0.2, q:1, data:'QwD8AOkBHAMzBFgFTAa9BiUHpAYzBeADWwFL/pD6Jfba8dHsC+hz5LHf9Nyc26Ta5doX3HHeZuIa5R3qHu6j8J30xPc5+cf6lfqO+/P6EfoN+0f6A/q8/Kb+zAEMBcMI9AxWD00RkRLJDukKEAW5/I/xoeT51hjIvrc1q8ed1JFViimGtIR/h0aNJpfXoYGviL9EzqLcrutJ+DMDpguVEkQWyhbWFuoVchH+DZEK1wYhAyoBif+i/cz7F/z4+kr5Dfiq9rDzk/AR7QnpeuO+3nXa2tXv0YzP2c09zbLN98+R0pfVEdom36XjxejF7UjyRfb2+d78AP9qAFsBkAErAUMA5P4t/S/7/vi59tP0//Jx8aTwpPAR8Y7yFPVE+K77XAChBbAKkg+zFKQY9RtqHlkghCBvHxgenRw/GY0W9xPaENIN0QzcC6kKFAoOC8oKnAruCpkKWwgyBtcDPgE//Uj6H/j89Sr1O/gG/EoBvQmmFUohiy6rPQZNEVpBZ4RyQ3rxff9/OH7kdyZuwmOMVYVFOjZqJ44X6AkC/xL2Pu5M6pHo++ft6KDsSvCR8wn3ffsK/gsALAL2AwYE9AQkBmoHXQjwCioONhFvFD0Zex1nIXklZympK00tYi48LnwsfSq4Jwgkxh+4G1IX3hKzDj4L7wccBQMDiQFrAOz/6P8='},
-  {name:"Voice", kind:'wave', cut:5200, gain:0.2, q:1, data:'AYABgAGAAYABgAGAAYABgAGAAYABgP6BAYCVigGA6ZQBgDqfAYBYqyGMhreymFnFzKbD0oe1xOMvx130FdiqBUroIxVV+NIjLgbSI0kU0iPuHNIjAyPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI6sf0iM2G9IjVhXSI3UR0iNcDdIj1AvSI7cO0iPZD9IjKhPSIyMX0iMkHNIj0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI7Af0iMEGdIjhxnSI6Md0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPrIdIjuxTSI3L+shTr5C/6Csmj2qKjLbIBgOCBAYABgAGAAYABgAGAAYABgAGAAYABgAGAAYABgAGAAYABgAGAAYABgAGAAYA='},
-  {name:"Acid", kind:'wave', cut:5200, gain:0.2, q:1, data:'CZsLoOmY3ZMom5eW34r1iNWMmYpQhwGAgYMNkCmK34/cn8Ci9ajXqlywT7katuS1srrIwFvAb71jzETXgsmexwXcG97m0HfPLtmv4L/cleEg5kri5uyq7STx3QUFA+UBEBbMGakSxhKqF2chcCXZLG41UiyWNsU+iTEWQ/pMGEW5S1tQp0/DTapUh1RMUKJanGPfaW5qJmv7bZhha2LvdJ9zinBIeL92yHHKcBhqFGhkchtobluabQRxCGP7YwhlqVw3UElWimD5V/hVIUynP7E9XDHPMp011yeuJXkk8iRVJO4X7BgFEQAGlRT5E3sMTxZxFoYXWB1rDnEHTQ5zCfwN6RGEDE0V1wg78Gj31v3z+eD+PAiCBH35pPzI+536cwKDCVAPMgY+BLIRaBjcHr4YmRPsIFcbVhXIHsYbyhx+H98XzRfCGU4RWBSsIKUWyxD+GEMUZxaGEDsLCR6qD/QEVxgoERQJtBMSGaEJPAi5FM0GnAwkHMUQDgxWDmANaRBzD3AMCh2ZHscJbRZTGhQH9A4xFygRlQOi/zMMXP606Sr7BQKB8a/1+Oi14dztrdTn06bpZNIRzMXmIdXqtdm978yLw7Co+rScx/Sx+ayhrnSscK4Wos6t379xrAiksaxipXijnaZGp/usD64psaWxAam2n96aHZ00l16VPqA='},
-  {name:"Bell", kind:'smp', file:'tones/bell.wav', ref:59.81},
-  {name:"Ping", kind:'smp', file:'tones/ping.wav', ref:69.03},
-  {name:"Piano", kind:'smp', file:'tones/piano.wav', ref:64.99},
-  {name:"Glass hum", kind:'smp', file:'tones/glass.wav', ref:57.11},
-  {name:"Harmonics", kind:'smp', file:'tones/guitar.wav', ref:70.96},
-  {name:"Voxy bass", kind:'smp', file:'tones/voxy.wav', ref:60.04},
-  {name:"Woodsy bass", kind:'smp', file:'tones/woodsy.wav', ref:59.92},
-  {name:"Thick bass", kind:'smp', file:'tones/thick.wav', ref:59.91},
-  {name:"Trance bass", kind:'smp', file:'tones/trance.wav', ref:59.96}
+  {name:'Buzz',   kind:'osc', trim:-3.6, type:'sawtooth', cut:2600, gain:0.22, q:5},
+  {name:'Hollow', kind:'osc', trim:-5.5, type:'square',   cut:1900, gain:0.17, q:3},
+  {name:'Soft',   kind:'osc', trim:-7.9, type:'triangle', cut:5200, gain:0.42, q:1},
+  {name:"Organ", kind:'wave', trim:-4.2, cut:5200, gain:0.2, q:1, data:'Ivom2/XDs7SEpwmmEJ+4kOeQbZdbmHydtJ81k++LvpLpl0Og36//tJq1zcJ5zoXQlNM+zWi5bbBNtP61Sr0vyGXG0sU/1Bzh++kN9p/18Omh6uTytfc3AwsN7QYTAroEpv2O8Q3mWswxroqgY5hnjz6Q2Y4vhBuFSpBZlCiYYZrDjAyA9oQ1jWaXUKpytFu0ur5dzAbRLNdE2BbJY761wQbEwMpw2qPhc+br+awNNxmgJtEq+CCyIEQrBzFCOZ5BpjlLL5wwei0UJGccoQf25/TVt80LxcfG/srBw1LCy8yL0b7URNt41SvMYdMs31/o7PgyBM8CcQnQFsQZmRmLFQUAgepz5kjmPOma9jz92vsfB6wX3yCrLOEzkyrHJE4rgC5AM7o9SjwMNUU5/zpUMhcqFBhq+KTj+NuS0m/Pv9Blxm6+ycYDz8fUWt8T3znVa9nT5mDyIAaZGWgemyVLNQY8Vz6oQfY2xyffKAUvrzNSQbFLmEu8VaVo1nIUe/9/SHOqZeRnsWvAb/B623szcc5vpXCnZ4Jf21GxM/4Zfg5kAlD7+f0d+QHz0/xWCCYNahUaFm0K/gkRFu4ezSs6OqY53TfCQg1KvkudT6NGzjJ4LIcvkzE/PXFKDEssUMhfImhObR1012xWYJFir2edaCtvRW8QYfBZiVh8S8I7aSU='},
+  {name:"Bells", kind:'wave', trim:4, cut:5200, gain:0.2, q:1, data:'AYAzllGhZqaLraGxO7bduSa+5r+sxObG9sa4zpHNscw21a/WxtP508vb3t+02+jbRdto4eXpR+Wr4zXkc+I45i/u9fOU7XPqsO0e6f3poe1U8tT7wvoM9FzxPvRT9Gfuz/Lo9WP2QAHaBW4Dcv5g+Uv7Pf0R/Rr3VvYt/yv9y/7/CacO6g9fDDMHAALy/1wEhgNmA3j/qPZS/ZQDRgCwAJAHBBHvEnEUzxOZDFYLUQYtA3gJTwm0CPEJOwem/yv8HgfjCq0GSge1BugOZBi2GRUc4hyqGowT5RA8EQ0I5AivD/8Nrg1HDCAMkwqBA4v9wfwVCOYMzAb6CL4H5gYVEEkZ6B6HHngg9SFYHwoeRhW7Eg0WTwzJBcEIeA15DrMMkQ7wCr8JOQtbA+/+Vvlj9X//OwhxB0cBzAHcAwX+VQJCCuAPzBipGMYXsBqIG74bZxrqGZoQwQn4EAkOiQXyAc4ATQYzCfoIjQcjCMYKwgVYCKwMhQRmAV3/gPnl9vb7oAi0DdIM/QYaAHUF0gMB/foANwV2CWMPqBfpGsAX1BxUH7of0iJZHi8feCCJFy0QhhEmGEwTBAvbCEcCrwQTDM0NjhCaDSwKEAsTDXELWQWJC/gO3gTUAAj9mviE9ZbwkfE294gBqQYABqUHlv6I+r4DjwQFAB/9oACgBroK0xI='},
+  {name:"E. guitar", kind:'wave', trim:-2.1, cut:5200, gain:0.2, q:1, data:'PaE9oVeXV5cRkBGQxovGi66KsormjNqMQZJXkjiaGZqlo8ejrq2Uree29LYrvyu/DsYGxgjMDMwR0RnRlNWH1SXZLtnO28rb5tzi3D7cR9wG2gHaktaS1sjSzdJRz0jP18zgzN3L1MuWzJ/MN883z6jToNMB2hLaI+IN4l3rbus69TH1jv6O/uIG6wbfDdYNGxMkEyoXHRe5GcoZtRukG2ocdxwlHCUcbhpcGiUXPxfWErwSIQ0uDZ0GoQZU/0P/p/e49yXwHPC76bbpROVN5TnkNeRj51/nK+8z72z7Y/t7C38LMx48Hr0yozIXRzZHUVo3Wn9qkGq0drR2D37+fe1//39pfGB8wXPGc9xm4GYeVxFXHkYmRuc15zXUJ9AnQh1KHcYWvhZvFG8U+BUFFu8a2RrhIvci8S3kLa07sju5S71LW1xWXNxr3Gvhd+Z3kH6IfgB/BX/5eAJ5h216ba9dvF3DSrZKATYFNn0ggiCZC5QLdvh++FXoUehU3Evc9NQB1YPSe9JR1FnUjdmJ2THhMeEv6ibqYPN289T7uvtsAoYCrgaZBiEILgjeBtEGYgN3A6j+jv6S+aj5AvX19FvxW/Gl7qnu8uzy7AXsAOyM65DrXetY6/Hq8er76f/p8ufy52nkZORP30/f4Njp2O3R4NEXyyzLXcVExf3AEsE='},
+  {name:"Mellow", kind:'wave', trim:-3.8, cut:5200, gain:0.2, q:1, data:'JQFbBaAJ0g0XEkkWgxquHtUi6Sb2KvMu5DK+No46PD7iQWRF1kgqTGxPj1KlVZxYg1tLXgBhj2MLZmNoqGrObOBu0XCpcmR0/XV4d894Dnoxez58M30MfsR+WH+8f/h//3/vf7F/dX8if8Z+bX7lfV19jnyve416YHkUeM52jHVfdDNzEnLRcHpv620obDhqImj4ZdBjrGGiX6Bdslu7WcdXvVWpU4hRYU9BTR1LDkn/RvBE6kLNQLg+lTxuOko4IzYLNPcx8C/tLe0r+SkFKBomOyRbIo8gwx7+HEQbghnPFxYWYxS5EgYRbQ/JDS0Mmwr8CHYH4AVZBM8CTQHB/0L+sfwm+5f5+/ds9tD0QfOr8SHwke797HLrz+k26Ivm3OQs42/htt/v3SzcZdqT2MbW79QS0zbRTc9izW7LaMljx0rFNcMSwfq+2rzOury4vLa8tMKywrDQrtOs36rrqPemE6UlozuhTp9VnV2bVZlgl2CVjJPCkSeQr45djSyMFosPihCJI4gnh0eGXIWQhNKDKIOXgiKCwoF6gVaBQoFXgYiB3IFbgvKCu4ORhJ6FtIb6h1aJz4pwjCCO+o/lkeCTAJYnmG2aypxDn9ihlaRnp2CqcK2fsNuzMLeZugu+oME5xfHIt8yd0IXUnNig3NXg+eQ46XbttvH/9UP6if4='},
+  {name:"Bowed", kind:'wave', trim:-0.6, cut:5200, gain:0.2, q:1, data:'QwD8AOkBHAMzBFgFTAa9BiUHpAYzBeADWwFL/pD6Jfba8dHsC+hz5LHf9Nyc26Ta5doX3HHeZuIa5R3qHu6j8J30xPc5+cf6lfqO+/P6EfoN+0f6A/q8/Kb+zAEMBcMI9AxWD00RkRLJDukKEAW5/I/xoeT51hjIvrc1q8ed1JFViimGtIR/h0aNJpfXoYGviL9EzqLcrutJ+DMDpguVEkQWyhbWFuoVchH+DZEK1wYhAyoBif+i/cz7F/z4+kr5Dfiq9rDzk/AR7QnpeuO+3nXa2tXv0YzP2c09zbLN98+R0pfVEdom36XjxejF7UjyRfb2+d78AP9qAFsBkAErAUMA5P4t/S/7/vi59tP0//Jx8aTwpPAR8Y7yFPVE+K77XAChBbAKkg+zFKQY9RtqHlkghCBvHxgenRw/GY0W9xPaENIN0QzcC6kKFAoOC8oKnAruCpkKWwgyBtcDPgE//Uj6H/j89Sr1O/gG/EoBvQmmFUohiy6rPQZNEVpBZ4RyQ3rxff9/OH7kdyZuwmOMVYVFOjZqJ44X6AkC/xL2Pu5M6pHo++ft6KDsSvCR8wn3ffsK/gsALAL2AwYE9AQkBmoHXQjwCioONhFvFD0Zex1nIXklZympK00tYi48LnwsfSq4Jwgkxh+4G1IX3hKzDj4L7wccBQMDiQFrAOz/6P8='},
+  {name:"Voice", kind:'wave', trim:-1.6, cut:5200, gain:0.2, q:1, data:'AYABgAGAAYABgAGAAYABgAGAAYABgP6BAYCVigGA6ZQBgDqfAYBYqyGMhreymFnFzKbD0oe1xOMvx130FdiqBUroIxVV+NIjLgbSI0kU0iPuHNIjAyPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI6sf0iM2G9IjVhXSI3UR0iNcDdIj1AvSI7cO0iPZD9IjKhPSIyMX0iMkHNIj0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI7Af0iMEGdIjhxnSI6Md0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPSI9Ij0iPrIdIjuxTSI3L+shTr5C/6Csmj2qKjLbIBgOCBAYABgAGAAYABgAGAAYABgAGAAYABgAGAAYABgAGAAYABgAGAAYABgAGAAYA='},
+  {name:"Acid", kind:'wave', trim:-1.6, cut:5200, gain:0.2, q:1, data:'CZsLoOmY3ZMom5eW34r1iNWMmYpQhwGAgYMNkCmK34/cn8Ci9ajXqlywT7katuS1srrIwFvAb71jzETXgsmexwXcG97m0HfPLtmv4L/cleEg5kri5uyq7STx3QUFA+UBEBbMGakSxhKqF2chcCXZLG41UiyWNsU+iTEWQ/pMGEW5S1tQp0/DTapUh1RMUKJanGPfaW5qJmv7bZhha2LvdJ9zinBIeL92yHHKcBhqFGhkchtobluabQRxCGP7YwhlqVw3UElWimD5V/hVIUynP7E9XDHPMp011yeuJXkk8iRVJO4X7BgFEQAGlRT5E3sMTxZxFoYXWB1rDnEHTQ5zCfwN6RGEDE0V1wg78Gj31v3z+eD+PAiCBH35pPzI+536cwKDCVAPMgY+BLIRaBjcHr4YmRPsIFcbVhXIHsYbyhx+H98XzRfCGU4RWBSsIKUWyxD+GEMUZxaGEDsLCR6qD/QEVxgoERQJtBMSGaEJPAi5FM0GnAwkHMUQDgxWDmANaRBzD3AMCh2ZHscJbRZTGhQH9A4xFygRlQOi/zMMXP606Sr7BQKB8a/1+Oi14dztrdTn06bpZNIRzMXmIdXqtdm978yLw7Co+rScx/Sx+ayhrnSscK4Wos6t379xrAiksaxipXijnaZGp/usD64psaWxAam2n96aHZ00l16VPqA='},
+  {name:"Bell", kind:'smp', trim:-1.4, file:'tones/bell.wav', ref:59.81},
+  {name:"Ping", kind:'smp', trim:-4, file:'tones/ping.wav', ref:69.03},
+  {name:"Piano", kind:'smp', trim:2.5, file:'tones/piano.wav', ref:64.99},
+  {name:"Glass hum", kind:'smp', trim:-4.9, file:'tones/glass.wav', ref:57.11},
+  {name:"Harmonics", kind:'smp', trim:2, file:'tones/guitar.wav', ref:70.96},
+  {name:"Voxy bass", kind:'smp', trim:-4.2, file:'tones/voxy.wav', ref:60.04},
+  {name:"Woodsy bass", kind:'smp', trim:0.5, file:'tones/woodsy.wav', ref:59.92},
+  {name:"Thick bass", kind:'smp', trim:0, file:'tones/thick.wav', ref:59.91},
+  {name:"Trance bass", kind:'smp', trim:2.5, file:'tones/trance.wav', ref:59.96}
 ];
 const TRACKS = [
   {id:'kick',  name:'Kick',  color:'--kick'},
@@ -716,21 +734,28 @@ function undo(){
 function paintUndo(){ $('undo').disabled = !undoStack.length; }
 
 /* ---------- audio ---------- */
-let ac = null, master, noiseBuf, lead, echoIn, dustIn = null, analyser = null, scopeBuf = null;
+let ac = null, backing, front, master, noiseBuf, lead, echoIn, dustIn = null, analyser = null, scopeBuf = null;
 function audio(){
   if (!ac){
     ac = new (window.AudioContext || window.webkitAudioContext)();
     const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
-    master = ac.createGain(); master.gain.value = 0.9; master.connect(comp); comp.connect(ac.destination);
-    analyser = ac.createAnalyser(); analyser.fftSize = 512; scopeBuf = new Uint8Array(analyser.fftSize); comp.connect(analyser);
+    master = ac.createGain(); master.gain.value = 0.9; master.connect(comp); 
+    /* mix: master (compressed) holds the beat and pad hits. The note you play goes through front, past the
+       compressor, so a kick drum can't push it down. Both meet at a limiter so nothing distorts. */
+    const out = ac.createGain(), limit = ac.createWaveShaper(), lc = new Float32Array(4097);
+    for (let i = 0; i < 4097; i++){ const x = (i - 2048) / 1024, a = Math.abs(x); lc[i] = Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.27 * Math.tanh((a - 0.7) / 0.27)); }
+    limit.curve = lc; out.gain.value = 0.5; comp.connect(out); out.connect(limit); limit.connect(ac.destination);
+    front = ac.createGain(); front.gain.value = 1.8; front.connect(out);
+    backing = ac.createGain(); backing.gain.value = BACKING; backing.connect(master);
+    analyser = ac.createAnalyser(); analyser.fftSize = 512; scopeBuf = new Uint8Array(analyser.fftSize); limit.connect(analyser);
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     const o1 = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), v = ac.createGain();
     o2.detune.value = 9; f.type = 'lowpass'; v.gain.value = 0;
-    o1.connect(f); o2.connect(f); f.connect(v); v.connect(master);
+    o1.connect(f); o2.connect(f); f.connect(v); v.connect(front);
     const d = ac.createDelay(1), fb = ac.createGain(), wet = ac.createGain();
     d.delayTime.value = 0.28; fb.gain.value = 0.3; wet.gain.value = 0.22;
-    v.connect(d); d.connect(fb); fb.connect(d); d.connect(wet); wet.connect(master);
+    v.connect(d); d.connect(fb); fb.connect(d); d.connect(wet); wet.connect(front);
     echoIn = d;
     o1.start(); o2.start();
     lead = {o1, o2, f, v};
@@ -741,7 +766,7 @@ function audio(){
     dustIn = ac.createBiquadFilter(); dustIn.type = 'lowpass'; dustIn.frequency.value = 4200; dustIn.Q.value = 0.7;
     const shape = ac.createWaveShaper(), curve = new Float32Array(1024);
     for (let i = 0; i < 1024; i++){ const x = i / 511.5 - 1; curve[i] = Math.tanh(2.2 * x) / Math.tanh(2.2); }
-    shape.curve = curve; dustIn.connect(shape); shape.connect(master);
+    shape.curve = curve; dustIn.connect(shape); shape.connect(backing);
     Object.keys(snd).forEach(want);
   }
   if (ac.state !== 'running') ac.resume();
@@ -780,10 +805,14 @@ const loadKit = k => (k.id ? Promise.all(['kick','snare','hat'].map(p => want(ki
 const kitFailed = k => !!k.id && ['kick','snare','hat'].some(p => snd[kitPath(k, p)] && snd[kitPath(k, p)].failed);
 function bufferPad(p){
   if (!ac || !p.data) return;
+  p.level = soundLevel(p.data, p.sr);
   p.buf = ac.createBuffer(1, p.data.length, p.sr);
   p.buf.getChannelData(0).set(p.data);
 }
 const tone = () => TONES[state.tone];
+const fromDb = d => Math.pow(10, d / 20);
+const lowLift = m => Math.max(-3, Math.min(5, (66 - m) * 0.18));   /* in decibels, by note */
+const BACKING = 0.56;
 /* one cycle of a wavetable tone, unpacked from its 16-bit data */
 function cycle(tn){
   if (tn.cyc) return tn.cyc;
@@ -813,14 +842,14 @@ function noiseHit(t, dur, type, freq, vol, q){
   const s = ac.createBufferSource(); s.buffer = noiseBuf;
   const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; if (q) f.Q.value = q;
   const g = ac.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  s.connect(f); f.connect(g); g.connect(master);
+  s.connect(f); f.connect(g); g.connect(backing);
   s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.02);
 }
 function kick(t){
   const o = ac.createOscillator(), g = ac.createGain();
   o.frequency.setValueAtTime(190, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.13);
   g.gain.setValueAtTime(1, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.4);
+  o.connect(g); g.connect(backing); o.start(t); o.stop(t + 0.4);
   noiseHit(t, 0.012, 'highpass', 2000, 0.25);
 }
 function snare(t){
@@ -828,7 +857,7 @@ function snare(t){
   const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle';
   o.frequency.setValueAtTime(210, t); o.frequency.exponentialRampToValueAtTime(150, t + 0.08);
   g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.12);
+  o.connect(g); g.connect(backing); o.start(t); o.stop(t + 0.12);
 }
 function hat(t){ noiseHit(t, 0.05, 'highpass', 7800, 0.3); }
 function drum(part, t){
@@ -836,14 +865,14 @@ function drum(part, t){
   if (!b){ part === 'kick' ? kick(t) : part === 'snare' ? snare(t) : hat(t); return; }
   const s = ac.createBufferSource(), g = ac.createGain();
   s.buffer = b; s.playbackRate.value = k.rate || 1; g.gain.value = part === 'hat' ? 0.45 : part === 'snare' ? 0.8 : 1;
-  s.connect(g); g.connect(k.dust ? dustIn : master); s.start(t);
+  s.connect(g); g.connect(k.dust ? dustIn : backing); s.start(t);
 }
 function bassNote(t, hz, dur){
   const o1 = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
   o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = hz; o2.frequency.value = hz; o2.detune.value = -7;
   f.type = 'lowpass'; f.Q.value = 3; f.frequency.setValueAtTime(1900, t); f.frequency.exponentialRampToValueAtTime(380, t + dur);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.3, t + 0.008); g.gain.setTargetAtTime(0, t + dur * 0.6, 0.05);
-  o1.connect(f); o2.connect(f); f.connect(g); g.connect(master);
+  o1.connect(f); o2.connect(f); f.connect(g); g.connect(backing);
   o1.start(t); o2.start(t); o1.stop(t + dur + 0.35); o2.stop(t + dur + 0.35);
 }
 /* ---------- pad pitch: shifted without changing length ---------- */
@@ -930,11 +959,11 @@ function padSource(p, semis){
   if (!ready) s.playbackRate.value = Math.pow(2, semis / 12);
   return s;
 }
-function playPad(i, t, deg, bass){
+function playPad(i, t, deg, bass, bus){
   const p = pads[i]; if (!p.buf) return;
   const s = padSource(p, padSemis(p, deg, bass)), g = ac.createGain();
-  g.gain.value = 0.9;
-  s.connect(g); g.connect(master);
+  g.gain.value = 0.9 * p.level;
+  s.connect(g); g.connect(bus || master);
   /* a pad plays one voice: hitting it again cuts the sound still ringing and starts over */
   if (p.voice){ try { p.voice.g.gain.setTargetAtTime(0, t, 0.004); p.voice.s.stop(t + 0.03); } catch (e) {} }
   p.voice = {s, g}; s.start(t);
@@ -975,8 +1004,8 @@ function startPadVoice(){
   const g = ac.createGain(); let s;
   if (state.src === 'pad' && !state.glide) s = padSource(p, 12 * Math.log2(leadPadRate(leadMidi)));
   else { s = ac.createBufferSource(); s.buffer = buf; s.playbackRate.value = leadPadRate(leadMidi); }
-  g.gain.value = 0.95;
-  s.connect(g); g.connect(master); g.connect(echoIn); s.start();
+  g.gain.value = 0.95 * (state.src === 'pad' ? p.level * fromDb(lowLift(leadMidi)) : fromDb(tone().trim + lowLift(leadMidi)));
+  s.connect(g); g.connect(front); g.connect(echoIn); s.start();
   padVoice = {s, g};
 }
 function stopPadVoice(){
@@ -997,7 +1026,7 @@ function gateOn(){
     lead.o1.frequency.setValueAtTime(hz, t); lead.o2.frequency.setValueAtTime(hz, t);
     lead.f.frequency.cancelScheduledValues(t);
     lead.f.frequency.setValueAtTime(tn.cut * 0.35, t); lead.f.frequency.setTargetAtTime(tn.cut, t, 0.05);
-    lead.v.gain.cancelScheduledValues(t); lead.v.gain.setTargetAtTime(tn.gain, t, 0.012);
+    lead.v.gain.cancelScheduledValues(t); lead.v.gain.setTargetAtTime(tn.gain * fromDb(tn.trim + lowLift(leadMidi)), t, 0.012);
   } else startPadVoice();
   paintHold();
 }
@@ -1017,6 +1046,7 @@ function setLead(m, idx){
   if (ac && lead){
     const t = ac.currentTime, hz = mtof(m), tc = state.glide ? 0.008 : 0.014;
     lead.o1.frequency.setTargetAtTime(hz, t, tc); lead.o2.frequency.setTargetAtTime(hz, t, tc);
+    if (!sampled()) lead.v.gain.setTargetAtTime(tone().gain * fromDb(tone().trim + lowLift(m)), t, 0.02);
     if (gate && sampled()){
       if (state.glide && padVoice) padVoice.s.playbackRate.setTargetAtTime(leadPadRate(m), t, 0.01);
       else if (changed){ stopPadVoice(); startPadVoice(); }
@@ -1051,7 +1081,7 @@ function tick(){
     if (T.snare[i]) drum('snare', t);
     if (T.hat[i]) drum('hat', t);
     if (T.bass[i] >= 0) bassNote(t, mtof(midiFor(T.bass[i], bassOct(), state.scale)), len * 1.6);
-    if (T.pads[i] >= 0) playPad(T.pads[i], t, T.padNote[i], bassAt(T, i));
+    if (T.pads[i] >= 0) playPad(T.pads[i], t, T.padNote[i], bassAt(T, i), backing);
     queue.push({i, t});
     nextTime += len; step = (step + 1) % 16;
   }
@@ -1161,20 +1191,12 @@ pads.forEach((p, i) => {
   b.addEventListener('pointerdown', e => { e.preventDefault(); hitPad(i); });
   b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); if (!e.repeat) hitPad(i); } });
   b.addEventListener('contextmenu', e => e.preventDefault());
-  /* the button under a pad steps through how it is pitched */
+  /* the button under a pad opens a menu of the ways it can be pitched */
   tn.addEventListener('click', () => {
     if (!p.data) return;
     buzz(6);
-    const id = 'Pad ' + PAD_IDS[i];
     if (tuning === i){ tuning = -1; paintPads(); paintSeq(); return; }
-    if (p.pitch == null){               /* no pitch found: plain, follow, harmony, then set a note by ear */
-      if (p.follow < 2){ p.follow++; say(p.follow === 1 ? id + ' gets higher and lower along with the bass' : id + ' does the same, a little higher than the bass'); }
-      else { p.follow = 0; tuning = i; edit = -1; state.pad = i; toast = ''; }
-    } else if (!p.tune){ p.tune = true; p.follow = 0; say(id + ' is nudged to the nearest note that fits the music'); }
-    else if (p.follow < 2){ p.follow++; say(p.follow === 1 ? id + ' copies whatever note the bass is playing' : id + ' plays a higher note that blends with the bass'); }
-    else { p.tune = false; p.follow = 0; say(id + ' plays exactly as you recorded it'); }
-    paintPads(); paintSeq(); savePad(i);
-    if (tuning < 0){ audio(); playPad(i, ac.currentTime + 0.01, -1, playing ? bassAt(state.tracks, Math.max(0, shown)) : -1); }
+    openTune(i);
   });
   /* the small button on a pad makes its sound last a whole number of beats */
   const ft = document.createElement('button'); ft.className = 'fit'; ft.id = 'fit-' + i;
@@ -1353,7 +1375,7 @@ function paintPads(){
     el.ft.hidden = !p.data; el.ft.textContent = p.fit ? fitName(p.fit) : 'Fit beat'; el.ft.setAttribute('aria-pressed', !!p.fit);
     el.ft.setAttribute('aria-label', 'Length of pad ' + PAD_IDS[i] + ': ' + (p.fit ? fitName(p.fit) : 'its own length') + '. Tap to change.');
     el.tn.setAttribute('aria-pressed', tuning === i || p.follow > 0 || (p.pitch != null && p.tune));
-    el.tx.textContent = !p.data ? 'Tuning' : tuning === i ? 'Done' : p.follow === 1 ? (p.pitch == null ? 'Moves with bass' : 'Copies bass note') : p.follow === 2 ? (p.pitch == null ? 'Moves above bass' : 'Harmony with bass')
+    el.tx.textContent = !p.data ? 'Tuning' : tuning === i ? 'Done' : p.follow === 1 ? 'Pitch: bass' : p.follow === 2 ? 'Pitch: above bass'
       : p.pitch == null || !p.tune ? 'As recorded' : p.manual ? 'Your note · ' + noteName(Math.round(p.pitch), state.scale)
       : 'In tune · ' + noteName(nearestInScale(p.pitch, state.scale), state.scale);
     el.tn.setAttribute('aria-label', 'Tuning for pad ' + PAD_IDS[i]);
@@ -1408,7 +1430,7 @@ function applyEdit(idx){
   } else if (id === 'pads'){
     const pi = T.pads[edit], p = pads[pi];
     if (T.padNote[edit] === idx) return;
-    if (p.pitch == null){ say('Pad ' + PAD_IDS[pi] + ' has no note yet. Tap its tuning button until it says Done.'); return; }
+    if (p.pitch == null){ say('Pad ' + PAD_IDS[pi] + ' has no note yet. Tap the button under it and pick its note.'); return; }
     T.padNote[edit] = idx;
     if (!playing){ audio(); playPad(pi, ac.currentTime + 0.01, idx); }
   } else return;
@@ -1442,7 +1464,7 @@ function setPadSample(i, data, sr, name, from){
   p.pitch = detectPitch(data, sr); p.tune = p.pitch != null;
   bufferPad(p); paintPads(); paintSeq(); drawWave(padEls[i].cv, data); savePad(i);
   if (!from) lib.add(name, data, sr).then(it => { if (p.data !== data) return; p.libId = it.id; p.name = it.name; paintPads(); savePad(i); });
-  say('Pad ' + PAD_IDS[i] + ': ' + (p.pitch == null ? 'saved, no clear note in it. Tap As recorded under it for more' : 'saved, heard ' + noteName(Math.round(p.pitch), state.scale) + ', nudged in tune'));
+  say('Pad ' + PAD_IDS[i] + ': ' + (p.pitch == null ? 'saved, no clear note in it. Tap the button under it for choices' : 'saved, heard ' + noteName(Math.round(p.pitch), state.scale) + ', nudged in tune'));
 }
 
 $('play').addEventListener('click', () => { buzz(8); playing ? stop() : start(); });
@@ -1498,7 +1520,7 @@ const GUIDE = [
   ['Record my own sound', 'Tap Record and make a sound, up to 3 seconds, then tap Stop. Or tap Load file to pick one from your phone. It goes to an empty pad, or to the pad you picked if that one is already yours.'],
   ['Find a sound I recorded before', 'Tap My sounds above the pads. Every sound you have recorded or loaded is there. Tap one to hear it, then tap A, B, C or D to put it on that pad. You can rename or delete sounds there too.'],
   ['Play my sound like an instrument', 'Tap "Slider plays" above the slider until it names your pad. Now the slider plays your sound at each note. Tap it again to go back to the synth.'],
-  ['The tuning button under each pad', 'Each tap changes how the pad is pitched. As recorded leaves the sound alone. In tune nudges it to the closest note that fits the music. Copies bass note makes each hit play whatever note the bass line is on right then. Harmony with bass plays a higher note that blends with the bass. If no note was heard in your sound, one more tap lets you pick its note by ear with the slider.'],
+  ['The pitch button under each pad', 'It sets how high or low that pad plays. Tap it to see the choices. As recorded leaves the sound alone. In tune nudges it to match the music. Pitch: bass makes it go up and down along with the bass line. Pitch: above bass does the same, a bit higher.'],
   ['Make my sound fit the beat', 'Tap "Fit beat" in the corner of a pad. The sound is stretched or squeezed to last an exact number of beats, without changing how high or low it is, and it keeps fitting if you change Speed. Tap again for a longer fit, and once more to go back to its own length. Big stretches can sound a little rough.'],
   ['Put my sound in the beat', 'On the Steps tab pick Samples. Tap the pad you want below, then tap a square. Use the slider if you want that hit on a different note.'],
   ['What 1 2 3 4 are', 'Four patterns: four different beats you can keep. Tap a number to switch to it and edit it. To copy one, open the Song tab, tap "Copy pattern", then tap the number to paste into.'],
@@ -1692,6 +1714,34 @@ function openLib(){
   $('sheet-body').textContent = ''; sheetTiles = [];
   const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
   lib.load().then(() => { if (sheetKind === 'lib') buildLib(); });
+}
+/* how one pad is pitched: every choice with a sentence saying what you will hear */
+function openTune(i){
+  audio();
+  const p = pads[i], id = 'Pad ' + PAD_IDS[i], has = p.pitch != null;
+  sheetKind = 'tune'; sheetTiles = [];
+  const body = $('sheet-body'); body.textContent = '';
+  $('sheet-title').textContent = id + ' pitch';
+  $('sheet-hint').textContent = 'Choose one';
+  const set = (tune, follow) => () => {
+    p.tune = tune; p.follow = follow; buzz(8); paintPads(); paintSeq(); savePad(i); warm(); closeSheet();
+    playPad(i, ac.currentTime + 0.01, -1, playing ? bassAt(state.tracks, Math.max(0, shown)) : -1);
+  };
+  const opts = [
+    ['As recorded', 'Sounds just like you made it.', !p.follow && !(has && p.tune), set(false, 0)],
+    has && ['In tune', 'Nudged up or down a little so it matches the music.', !p.follow && p.tune, set(true, 0)],
+    ['Pitch: bass', has ? 'Plays the same note as the bass line. When the bass goes up or down, so does this.' : 'Gets higher when the bass line gets higher, and lower when it gets lower.', p.follow === 1, set(has, 1)],
+    ['Pitch: above bass', has ? 'Plays a higher note that sounds good on top of the bass line.' : 'Rises and falls with the bass line, but starts a bit higher.', p.follow === 2, set(has, 2)],
+    !has && ['Pick its note yourself', 'For a sound with no clear note: slide until it sounds right, then tap Done.', false, () => { closeSheet(); tuning = i; edit = -1; state.pad = i; toast = ''; paintPads(); paintSeq(); }]
+  ].filter(Boolean);
+  const list = document.createElement('div'); list.className = 'choices';
+  for (const [name, what, on, act] of opts){
+    const b = document.createElement('button'), n = document.createElement('b'), w = document.createElement('span');
+    b.className = 'choice cap'; b.setAttribute('aria-pressed', on); n.textContent = name; w.textContent = what;
+    b.append(n, w); b.addEventListener('click', act); list.appendChild(b);
+  }
+  body.appendChild(list);
+  const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open'));
 }
 function closeSheet(){
   if (!sheetKind) return;
