@@ -92,6 +92,12 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
   .bench-acts .help{width:28px !important; min-width:28px}
 }
 #genre{height:32px; padding:0 9px; border-radius:10px; font-size:12px; font-weight:600; color:var(--text); white-space:nowrap}
+.genres.beats button{gap:2px; font-size:13px; padding:3px}
+.genres.beats button[aria-pressed="true"]{border-color:var(--lead); box-shadow:0 0 0 1px var(--lead)}
+.bmap{display:grid; grid-template-columns:repeat(16, 1fr); gap:1px; width:100%; max-width:92px}
+.bmap i{height:3px; border-radius:1px; background:var(--line)}
+.bmap i.on{background:var(--lead)}
+@media (max-height:640px){ .genres.beats{grid-auto-rows:minmax(40px,1fr); gap:4px} .genres.beats small{display:none} .genres.beats button{font-size:12px} }
 .gsum{margin:0; font-size:13px; line-height:1.35; opacity:.85}
 .genres{flex:1; min-height:0; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); grid-auto-rows:minmax(52px, 1fr); gap:6px}
 .genres button{border-radius:12px; font-size:14px; font-weight:600; padding:4px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px}
@@ -301,7 +307,7 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
         <button role="tab" id="tab-view-chain" data-view="chain">Song</button>
         <button role="tab" id="tab-view-sound" data-view="sound">Sound</button>
       </div>
-      <div class="bench-acts"><button id="act" class="link"></button><button id="genre" class="genre cap" aria-haspopup="dialog">Genre</button><button id="undo" class="help cap" aria-label="Undo" disabled>↶</button><button id="help" class="help cap" aria-label="How do I? Open the guide">?</button></div>
+      <div class="bench-acts"><button id="act" class="link"></button><button id="genre" class="genre cap" aria-haspopup="dialog">Beats</button><button id="undo" class="help cap" aria-label="Undo" disabled>↶</button><button id="help" class="help cap" aria-label="How do I? Open the guide">?</button></div>
     </div>
     <div class="panel steps-view" id="view-steps">
       <div class="tabs" role="tablist" id="tabs"></div>
@@ -1264,6 +1270,7 @@ for (let i = 0; i < 4; i++){
     if (copyArmed && i !== state.pat){ mark(); state.patterns[i] = JSON.parse(JSON.stringify(state.patterns[state.pat])); say('Pattern ' + (state.pat + 1) + ' copied to ' + (i + 1)); }
     copyArmed = false; state.pat = i; edit = -1; buzz(6); pop(b, 1.08);
     paintSeq(); paintBar(); paintChain(); save();
+    if (sheetKind === 'genre' && !pick && genreTab === 0){ beatPat = i; beatOn = -1; buildGenre(); }
   });
   $('pat-btns').appendChild(b); patEls.push(b);
 }
@@ -1626,7 +1633,8 @@ const GUIDE = [
   ['Play notes', 'Touch the tall slider on the right and slide up and down. Every spot is a note that fits the music. The Hold button keeps the last note ringing, and Stay on keeps it going until you tap Hold again.'],
   ['Go higher or lower', 'Use Octave − and + under the sample pads. An octave is one full set of notes, so + plays the same notes higher and − plays them lower. The slider relabels, and the bass line moves with you.'],
   ['Make a beat', 'Press the play button. On the Steps tab pick Kick, Snare or Hat, then tap the 16 squares to switch hits on and off. They play left to right, top row first.'],
-  ['Start a song in a style', 'Tap Genre, choose what you are making, try the suggested drums, bass and slider sound, then tap Use these. Choose Add one under Starter beat for a ready-made beat.'],
+  ['Use a ready-made beat', 'Tap Beats. Pick which pattern to fill, then tap a beat and it starts playing. Do the same for other patterns. The undo arrow brings back what was there.'],
+  ['Start a song in a style', 'Tap Beats, then By genre, choose what you are making, try the suggested drums, bass and slider sound, then tap Use these. Choose Add one under Starter beat for a ready-made beat.'],
   ['Change the key, or pick your own notes', 'On the Sound tab tap Key. Choose the starting note and mood, or make the slider two octaves long. On the My notes tab, pick up to 12 notes from any octave and the slider holds just those. Tap one to play it.'],
   ['Change the bass sound', 'On the Sound tab tap Bass sound, then pick a deep bass or any synth sound. Deep and Higher at the top set how low it plays.'],
   ['Change the bass notes', 'Pick Bass, tap a square, then use the slider to choose its note. Tap the square again when done. While a square is selected, "Remove" clears it.'],
@@ -1669,6 +1677,60 @@ const GENRES = [
   {name:'Pop', bpm:108, swing:0, scale:0, drums:[1,8], bass:[0,7,3], lead:[12,10,5], k:[0,8,10], s:[4,12], h:[0,2,4,6,8,10,12,14], b:{0:0,4:0,8:4,12:3}}
 ];
 const MOODS = ['Bright', 'Dark', 'Simple'];
+/* ready-made hip-hop beats: kick, snare, hat, and b = {step: bass note}. Loaded into one pattern at a time. */
+const EVENS = [0,2,4,6,8,10,12,14];
+const BEATS = [
+  {name:'Head nod', bpm:90, swing:2, k:[0,7,8,10], s:[4,12], h:EVENS, b:{0:0,7:0,10:3}},
+  {name:'Dusty', bpm:86, swing:2, k:[0,2,10], s:[4,12], h:[0,2,4,6,7,8,10,12,14], b:{0:0,2:0,10:4,13:3}},
+  {name:'Boom clap', bpm:92, swing:1, k:[0,8,11], s:[4,12], h:[0,4,8,12], b:{0:0,8:0,11:2}},
+  {name:'Double kick', bpm:94, swing:1, k:[0,1,8,9], s:[4,12], h:EVENS, b:{0:0,1:0,8:3,9:3}},
+  {name:'Skip step', bpm:96, swing:2, k:[0,3,6,10], s:[4,12], h:EVENS, b:{0:0,3:2,6:3,10:4}},
+  {name:'Laid back', bpm:80, swing:3, k:[0,7,9], s:[4,12], h:[0,2,4,6,8,10,12,14,15], b:{0:0,9:4}},
+  {name:'West ride', bpm:94, swing:1, k:[0,3,8,11], s:[4,12], h:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15], b:{0:0,3:0,6:4,8:0,11:3,14:2}},
+  {name:'Low rider', bpm:98, swing:1, k:[0,6,8,14], s:[4,12], h:[2,6,10,14], b:{0:0,4:4,6:3,12:2,14:3}},
+  {name:'Club bounce', bpm:100, swing:0, k:[0,4,8,12], s:[4,12], h:[2,6,10,14], b:{2:0,5:0,10:3,13:4}},
+  {name:'Trap slow', bpm:140, swing:0, k:[0,10], s:[8], h:EVENS, b:{0:0,10:0}},
+  {name:'Trap rolls', bpm:140, swing:0, k:[0,3,11], s:[8], h:[0,2,4,6,8,10,12,13,14,15], b:{0:0,3:0,11:4}},
+  {name:'Late night', bpm:142, swing:0, k:[0,6,9,15], s:[8,14], h:[0,3,6,8,11,14], b:{0:0,6:2,9:4,15:3}}
+];
+let genreTab = 0, beatPat = 0, beatFeel = false, beatOn = -1;
+const emptyPattern = p => !p.kick.some(Boolean) && !p.snare.some(Boolean) && !p.hat.some(Boolean) && p.bass.every(v => v < 0);
+function loadBeat(n){
+  const b = BEATS[n], P = state.patterns[beatPat];
+  audio(); mark();
+  P.kick = row(b.k); P.snare = row(b.s); P.hat = row(b.h); P.bass = sparse(b.b);
+  if (beatFeel){ state.bpm = b.bpm; state.swing = SWINGS[b.swing].v; }
+  if (!(playing && state.chainOn)){ state.pat = beatPat; edit = -1; }   /* leave a playing Song to run */
+  beatOn = n; paintTuning(); paintBar(); paintChain(); save(); buzz(10);
+  if (!playing && !state.chainOn) start();
+  buildGenre();
+}
+function buildBeats(body, make){
+  $('sheet-title').textContent = 'Beats'; $('sheet-hint').textContent = 'Tap to use';
+  const set = (cls, items) => {
+    const w = make('div', 'tonetabs ' + cls); w.setAttribute('role', 'group');
+    for (const [name, id, on, click] of items){
+      const b = make('button', 'cap', name); b.id = id; b.setAttribute('aria-selected', on); b.addEventListener('click', click); w.appendChild(b);
+    }
+    body.appendChild(w);
+  };
+  body.appendChild(make('span', 'lbl', 'Put it in pattern'));
+  set('four', [0, 1, 2, 3].map(i => [i + 1 + (emptyPattern(state.patterns[i]) ? ' · empty' : ''), 'beatpat-' + i, beatPat === i,
+    () => { beatPat = i; beatOn = -1; if (!(playing && state.chainOn)){ state.pat = i; edit = -1; paintSeq(); paintBar(); paintChain(); save(); } buzz(6); buildGenre(); }]));
+  body.appendChild(make('span', 'lbl', 'Speed and bounce'));
+  set('two', [['Keep mine', 'feel-mine', !beatFeel, () => { beatFeel = false; buzz(6); buildGenre(); }],
+    ['Match the beat', 'feel-beat', beatFeel, () => { beatFeel = true; buzz(6); buildGenre(); }]]);
+  const grid = make('div', 'genres beats');
+  BEATS.forEach((b, n) => {
+    const t = make('button', 'cap', b.name); t.id = 'beat-' + n; t.setAttribute('aria-pressed', n === beatOn);
+    const map = make('span', 'bmap'); map.setAttribute('aria-hidden', 'true');
+    for (const hits of [b.h, b.s, b.k]) for (let i = 0; i < 16; i++) map.appendChild(make('i', hits.includes(i) ? 'on' : ''));
+    t.append(map, make('small', '', b.bpm + ' bpm'));
+    t.addEventListener('click', () => loadBeat(n));
+    grid.appendChild(t);
+  });
+  body.appendChild(grid);
+}
 let pick = null;   /* the choices being tried before "Use these" */
 /* play something with a choice that has not been applied yet */
 function tryWith(key, value, play){ const was = state[key]; state[key] = value; try { play(); } finally { state[key] = was; } }
@@ -1692,7 +1754,15 @@ function buildGenre(){
   const body = $('sheet-body'); body.textContent = ''; sheetTiles = [];
   const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   if (!pick){
-    $('sheet-title').textContent = 'Genre'; $('sheet-hint').textContent = 'What are you making today?';
+    const tabs = make('div', 'tonetabs two'); tabs.setAttribute('role', 'tablist');
+    ['Hip-hop beats', 'By genre'].forEach((name, n) => {
+      const t = make('button', 'cap', name); t.id = 'genretab-' + n; t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', genreTab === n);
+      t.addEventListener('click', () => { genreTab = n; buzz(6); buildGenre(); });
+      tabs.appendChild(t);
+    });
+    body.appendChild(tabs);
+    if (genreTab === 0){ buildBeats(body, make); return; }
+    $('sheet-title').textContent = 'Beats'; $('sheet-hint').textContent = 'What are you making?';
     const grid = make('div', 'genres');
     GENRES.forEach((g, n) => {
       const b = make('button', 'cap', g.name); b.id = 'genre-' + n; b.appendChild(make('small', '', g.bpm + ' bpm'));
@@ -1906,7 +1976,9 @@ function openSheet(kind, keepTab){
     return;
   }
   if (kind === 'genre'){
-    pick = null; buildGenre();
+    pick = null; genreTab = 0; beatOn = -1; beatPat = state.pat;
+    beatFeel = state.patterns.every((p, i) => i === beatPat || emptyPattern(p));   /* matching speed would change other patterns too */
+    buildGenre();
     const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
     return;
   }
