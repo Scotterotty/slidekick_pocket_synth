@@ -103,6 +103,10 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .gbar{flex:none; display:grid; grid-template-columns:1fr 2fr; gap:6px}
 .gbar button{height:44px; border-radius:12px; font-weight:700; font-size:14px}
 .gbar .go{color:var(--ink); background:var(--lead); border-color:var(--lead)}
+.tonetabs.six{grid-template-columns:repeat(6, minmax(0,1fr)); gap:4px}
+.tonetabs.six button{padding:0; font-size:13px}
+.strip-notes.many .sn{min-height:0; font-size:11px}
+.strip-notes.many .sn em{display:none}
 #undo{font-family:var(--font-body); font-size:17px; color:var(--text)}
 .help{flex:none; width:30px; height:30px; border-radius:50%; font-family:var(--font-display); font-size:13px; font-weight:700; color:var(--lead)}
 .choices{display:flex; flex-direction:column; gap:6px}
@@ -312,7 +316,7 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
         <div class="stepper"><button id="bpm-down" aria-label="Slower">−</button><output id="bpm" aria-label="Beats per minute">104</output><button id="bpm-up" aria-label="Faster">+</button></div>
       </div>
       <button id="kit" class="chip cap pick" aria-haspopup="dialog"><span class="lbl">Drum kit</span><b id="kit-val"></b></button>
-      <button id="scale" class="chip cap"><span class="lbl">Mood</span><b id="scale-val"></b></button>
+      <button id="scale" class="chip cap pick" aria-haspopup="dialog"><span class="lbl">Key</span><b id="scale-val"></b></button>
       <button id="tone" class="chip cap pick" aria-haspopup="dialog"><span class="lbl">Synth sound</span><b id="tone-val"></b></button>
       <button id="drop" class="chip cap pick" aria-haspopup="dialog"><span class="lbl">Bass sound</span><b id="drop-val"></b></button>
       <button id="follow" class="chip cap" aria-pressed="true"><span class="lbl">Octave − +</span><b id="follow-val"></b></button>
@@ -366,20 +370,24 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 'use strict';
 /*PURE-START*/
 const SCALES = [
-  {name:'C major', steps:[0,2,4,5,7,9,11], flat:false},
-  {name:'C minor', steps:[0,2,3,5,7,8,10], flat:true},
-  {name:'C penta', steps:[0,2,4,7,9], flat:false}
+  {name:'major', steps:[0,2,4,5,7,9,11], flat:false},
+  {name:'minor', steps:[0,2,3,5,7,8,10], flat:true},
+  {name:'penta', steps:[0,2,4,7,9], flat:false}
 ];
 const SHARP = ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 const FLAT  = ['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
-function midiFor(deg, oct, si){ const s = SCALES[si].steps; return 12*(oct+1) + s[deg % s.length] + 12*Math.floor(deg / s.length); }
-function noteName(m, si){ return (SCALES[si].flat ? FLAT : SHARP)[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); }
+const KEY_NAMES = ['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
+let keyRoot = 0;   /* the note the key starts on: 0 is C, 9 is A */
+/* flat keys spell their notes with flats */
+function useFlat(si){ return (si === 1 ? [2,7,0,5,10,3] : [5,10,3,8,1,6]).includes(keyRoot); }
+function midiFor(deg, oct, si){ const s = SCALES[si].steps; return 12*(oct+1) + keyRoot + s[deg % s.length] + 12*Math.floor(deg / s.length); }
+function noteName(m, si){ return (useFlat(si) ? FLAT : SHARP)[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); }
 function mtof(m){ return 440 * Math.pow(2, (m - 69) / 12); }
 function nearestInScale(m, si){
   const s = SCALES[si].steps, base = Math.floor(m);
   let best = base, bd = 99;
   for (let n = base - 6; n <= base + 7; n++){
-    if (s.indexOf(((n % 12) + 12) % 12) < 0) continue;
+    if (s.indexOf((((n - keyRoot) % 12) + 12) % 12) < 0) continue;
     const d = Math.abs(n - m);
     if (d < bd){ bd = d; best = n; }
   }
@@ -606,7 +614,7 @@ function bassDef(v){
 }
 const BASS_FIX = {"Buzz": 5.5, "Hollow": 1.6, "Soft": 6.1, "Organ": 4.4, "Bells": 8.6, "E. guitar": 6.5, "Mellow": 4.8, "Bowed": 8.7, "Voice": 6.3, "Acid": 6.2, "Bell": 10.7, "Ping": 9.9, "Piano": 20.2, "Glass hum": 22, "Harmonics": 26.0, "Voxy bass": 14.7, "Woodsy bass": 15.6, "Thick bass": 16.9, "Trance bass": 14.5, "G-funk whine": 5.6, "Rhodes keys": 7.5, "Upright bass": 8.6, "808 boom": 3.1, "Brass stab": 4.8, "Orch hit": 4.6, "Vibes": 8.9};   /* dB, measured */
 const state = {
-  bpm:104, oct:4, backOct:4, follow:true, scale:0, tone:0, bass:0, glide:false, latch:false, haptics:true, swing:0,
+  bpm:104, oct:4, backOct:4, follow:true, scale:0, tone:0, bass:0, root:0, span:1, mine:[], useMine:false, myIdx:0, glide:false, latch:false, haptics:true, swing:0,
   src:'synth', sel:'kick', pad:0, idx:0, kit:1, bassDrop:1,
   pat:0, chain:[0,0,2,0,1], chainOn:false,
   patterns:[
@@ -626,8 +634,8 @@ let chainPos = -1, copyArmed = false;
 /* remembered per browser: patterns, chain and settings, never the recordings */
 const KEY = 'slidekick-v1';
 function save(){
-  try { const {bpm,oct,backOct,follow,scale,tone,bass,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns} = state;
-    localStorage.setItem(KEY, JSON.stringify({lib:2,bpm,oct,backOct,follow,scale,tone,bass,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns})); } catch (e) {}
+  try { const {bpm,oct,backOct,follow,scale,tone,bass,root,span,mine,useMine,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns} = state;
+    localStorage.setItem(KEY, JSON.stringify({lib:2,bpm,oct,backOct,follow,scale,tone,bass,root,span,mine,useMine,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns})); } catch (e) {}
 }
 (function load(){
   try {
@@ -648,6 +656,9 @@ function save(){
     state.chainOn = !!s.chainOn;
     state.bpm = int(s.bpm, 60, 180, 104); state.oct = int(s.oct, OCT_MIN, OCT_MAX, 4); state.backOct = int(s.backOct, OCT_MIN, OCT_MAX, state.oct);
     state.scale = int(s.scale, 0, SCALES.length - 1, 0); state.tone = int(s.tone, 0, TONES.length - 1, 0); state.bass = Number.isInteger(s.bass) && (BASSES[s.bass] || TONES[s.bass - 100]) ? s.bass : 0;
+    state.root = keyRoot = int(s.root, 0, 11, 0); state.span = s.span === 2 ? 2 : 1;
+    state.mine = Array.isArray(s.mine) ? [...new Set(s.mine.filter(m => Number.isInteger(m) && m >= 36 && m <= 95))].sort((a, b) => a - b).slice(0, 12) : [];
+    state.useMine = !!s.useMine && state.mine.length > 0;
     state.follow = s.follow !== false; state.glide = !!s.glide; state.haptics = s.haptics !== false; state.swing = SWINGS.some(w => w.v === s.swing) ? s.swing : 0;
     state.kit = int(s.kit, 0, KITS.length - 1, 1); if (Number.isInteger(s.kit) && s.kit >= 2 && !s.lib) state.kit = s.kit === 2 ? 7 : 8;   /* kit numbers from before the bigger library */ state.bassDrop = s.bassDrop === 0 ? 0 : 1;
     if (TRACKS.some(t => t.id === s.sel)) state.sel = s.sel;
@@ -1068,7 +1079,7 @@ function warm(){
     shifted(p, padSemis0(p));
     if (p.follow) for (let d = 0; d < n; d++) shifted(p, padSemis(p, -1, d));
     for (const pat of state.patterns) pat.pads.forEach((v, s) => { if (v === i && pat.padNote[s] >= 0) shifted(p, padSemis(p, pat.padNote[s], -1)); });
-    if (state.src === 'pad' && state.pad === i && !state.glide) for (let d = 0; d < n; d++) shifted(p, 12 * Math.log2(leadPadRate(midiFor(d, state.oct, state.scale))));
+    if (state.src === 'pad' && state.pad === i && !state.glide) for (let d = 0; d < leadCount(); d++) shifted(p, 12 * Math.log2(leadPadRate(leadAt(d))));
   });
 }
 function trackSound(id, i){
@@ -1079,8 +1090,13 @@ function trackSound(id, i){
 const bassOct = () => Math.max(1, state.backOct - state.bassDrop);
 
 /* ---------- lead voice: hold to sound, strip sets the note ---------- */
-let gate = false, padVoice = null, leadMidi = midiFor(state.idx, state.oct, state.scale);
-const segCount = () => SCALES[state.scale].steps.length + 1;
+let gate = false, padVoice = null, leadMidi = 60;
+const segCount = () => SCALES[state.scale].steps.length * state.span + 1;
+/* With "My notes" on, the slider holds the chosen notes. While setting a bass, sample or pad note it goes back to the key. */
+const mineOn = () => state.useMine && state.mine.length > 0 && edit < 0 && tuning < 0;
+const leadCount = () => (mineOn() ? state.mine.length : segCount());
+const leadAt = i => (mineOn() ? state.mine[Math.max(0, Math.min(i, state.mine.length - 1))] : midiFor(i, state.oct, state.scale));
+const cur = () => (mineOn() ? Math.min(state.myIdx, state.mine.length - 1) : state.idx);
 /* the strip replays a sound, instead of driving the oscillators, for a pad or a sampled tone */
 const sampled = () => state.src === 'pad' || tone().kind === 'smp';
 function leadPadRate(m){
@@ -1130,8 +1146,9 @@ function gateOff(){
   paintHold();
 }
 function setLead(m, idx){
-  const changed = idx !== state.idx;
-  state.idx = idx; leadMidi = m;
+  const changed = idx !== cur();
+  if (mineOn()) state.myIdx = idx; else state.idx = idx;
+  leadMidi = m;
   if (edit >= 0) applyEdit(idx);
   if (tuning >= 0) applyTuning(idx);
   if (ac && lead){
@@ -1149,7 +1166,7 @@ function setLead(m, idx){
 /* re-pitch after an octave or scale change, keeping the strip position */
 function retune(){
   state.idx = Math.min(state.idx, segCount() - 1);
-  leadMidi = midiFor(state.idx, state.oct, state.scale);
+  leadMidi = leadAt(cur());
   if (ac && lead){
     const t = ac.currentTime, hz = mtof(leadMidi);
     lead.o1.frequency.setTargetAtTime(hz, t, 0.01); lead.o2.frequency.setTargetAtTime(hz, t, 0.01);
@@ -1325,7 +1342,7 @@ function paintStatus(){
   else if (copyArmed){ text = 'Tap a pattern number to paste pattern ' + (state.pat + 1) + ' into it'; kind = 'edit'; }
   else {
     const n = segCount(), nm = (d, o) => noteName(midiFor(d, o, state.scale), state.scale), bo = bassOct();
-    text = SCALES[state.scale].name + ' · ' + state.bpm + ' bpm · Slider ' + nm(0, state.oct) + '–' + nm(n - 1, state.oct) + ' · Bass ' + nm(0, bo) + '–' + nm(n - 1, bo) + (state.follow ? '' : ' held');
+    text = KEY_NAMES[state.root] + ' ' + SCALES[state.scale].name + ' · ' + state.bpm + ' bpm · ' + (mineOn() ? 'My notes' : 'Slider ' + nm(0, state.oct) + '–' + nm(n - 1, state.oct)) + ' · Bass ' + nm(0, bo) + '–' + nm(n - 1, bo) + (state.follow ? '' : ' held');
   }
   el.textContent = text; el.className = 'status ' + kind;
 }
@@ -1373,21 +1390,21 @@ function paintHold(){
   $('hold-sub').textContent = (gate ? 'playing ' : state.latch ? 'tap for ' : 'keeps ')  + noteName(Math.round(leadMidi), state.scale) + (gate || state.latch ? '' : ' ringing');
 }
 function paintNote(){
-  const near = Math.round(leadMidi), name = noteName(midiFor(state.idx, state.oct, state.scale), state.scale);
+  const near = Math.round(leadMidi), name = noteName(leadAt(cur()), state.scale);
   $('scr-note').textContent = name;
-  const root = 12 * (state.oct + 1);
-  keyEls.forEach((k, i) => k.classList.toggle('on', root + i === near));
-  [...$('strip-notes').children].forEach((el, i) => el.classList.toggle('on', i === state.idx));
-  $('strip').setAttribute('aria-valuenow', state.idx + 1);
+  const root = 12 * (state.oct + 1) + state.root, off = near - root;
+  keyEls.forEach((k, i) => k.classList.toggle('on', off >= 0 && off <= 12 ? i === off : i === ((off % 12) + 12) % 12));
+  [...$('strip-notes').children].forEach((el, i) => el.classList.toggle('on', i === cur()));
+  $('strip').setAttribute('aria-valuenow', cur() + 1);
   $('strip').setAttribute('aria-valuetext', name);
   paintHold();
 }
 function paintTuning(){
-  const sc = SCALES[state.scale], names = sc.flat ? FLAT : SHARP;
+  const sc = SCALES[state.scale], names = useFlat(state.scale) ? FLAT : SHARP;
   $('scr-oct').textContent = state.oct; $('oct-val').textContent = state.oct;
   $('bpm').textContent = state.bpm;
   $('kit-val').textContent = KITS[state.kit].name;
-  $('scale-val').textContent = ['Bright', 'Dark', 'Simple'][state.scale] || sc.name;   /* plain names for major, minor and five-note */
+  $('scale-val').textContent = KEY_NAMES[state.root] + ' ' + ['Bright', 'Dark', 'Simple'][state.scale];   /* plain names for major, minor and five-note */
   $('tone-val').textContent = tone().name;
   $('drop-val').textContent = bassDef(state.bass).name + (state.bassDrop ? '' : ' · high');
   $('follow-val').textContent = state.follow ? 'Bass too' : 'Slider only'; $('follow').setAttribute('aria-pressed', state.follow);
@@ -1395,21 +1412,23 @@ function paintTuning(){
   $('swing-val').textContent = SWINGS.find(w => w.v === state.swing).name; $('swing').setAttribute('aria-pressed', state.swing > 0);
   $('latch').setAttribute('aria-pressed', state.latch);
   keyEls.forEach((k, i) => {
-    const pc = i % 12, inScale = sc.steps.includes(pc);
+    const pc = (state.root + i) % 12, inScale = sc.steps.includes(i % 12);
     k.className = 'key' + ([1,3,6,8,10].includes(pc) ? ' sharp' : '') + (inScale ? ' in' : '');
     k.textContent = inScale ? names[pc] : '';
   });
   buildStrip();
   paintNote(); paintSeq(); paintPads();
 }
-let shownOct = -1;
+let shownStrip = '';
+const stripSig = () => [mineOn(), labelOct(), state.root, state.scale, state.span, state.mine.join()].join('|');
 const labelOct = () => (edit >= 0 && state.sel === 'bass' ? bassOct() : state.oct);
 function buildStrip(){
-  const n = segCount(), wrap = $('strip-notes');
-  shownOct = labelOct();
+  const n = leadCount(), wrap = $('strip-notes'), oct = labelOct(), mine = mineOn();
+  shownStrip = stripSig();
+  wrap.classList.toggle('many', n > 10);
   wrap.textContent = '';
   for (let i = 0; i < n; i++){
-    const m = midiFor(i, shownOct, state.scale), el = document.createElement('div');
+    const m = mine ? state.mine[i] : midiFor(i, oct, state.scale), el = document.createElement('div');
     el.className = 'sn'; el.style.setProperty('--i', i);
     const a = document.createElement('span'); a.textContent = noteName(m, state.scale);
     const b = document.createElement('em'); b.textContent = i + 1;
@@ -1420,7 +1439,7 @@ function buildStrip(){
 function paintSeq(){
   const tr = TRACKS.find(t => t.id === state.sel), data = state.tracks[tr.id];
   $('steps').style.setProperty('--c', 'var(' + tr.color + ')');
-  if (labelOct() !== shownOct){ buildStrip(); paintNote(); }
+  if (stripSig() !== shownStrip){ retune(); buildStrip(); paintNote(); }
   $('strip').classList.toggle('editing', edit >= 0 || tuning >= 0);
   stepEls.forEach((el, i) => {
     const v = data[i], on = tr.id === 'bass' || tr.id === 'pads' ? v >= 0 : !!v;
@@ -1580,12 +1599,7 @@ $('oct-down').addEventListener('click', () => setOct(state.oct - 1));
 $('oct-up').addEventListener('click', () => setOct(state.oct + 1));
 $('follow').addEventListener('click', () => { state.follow = !state.follow; if (state.follow) state.backOct = state.oct; paintTuning(); save(); });
 $('drop').addEventListener('click', () => openSheet('bass'));
-$('scale').addEventListener('click', () => {
-  state.scale = (state.scale + 1) % SCALES.length;
-  const top = segCount() - 1, fit = v => (v >= 0 ? Math.min(v, top) : -1);   /* keep every step inside the octave */
-  for (const p of state.patterns){ p.bass = p.bass.map(fit); p.padNote = p.padNote.map(fit); }
-  retune(); paintTuning(); save();
-});
+$('scale').addEventListener('click', () => openSheet('key'));
 $('tone').addEventListener('click', () => openSheet('tone'));
 $('genre').addEventListener('click', () => openSheet('genre'));
 $('glide').addEventListener('click', () => { state.glide = !state.glide; if (ac && gate) gateOff(); paintTuning(); save(); });
@@ -1613,15 +1627,16 @@ const GUIDE = [
   ['Go higher or lower', 'Use Octave − and + under the sample pads. An octave is one full set of notes, so + plays the same notes higher and − plays them lower. The slider relabels, and the bass line moves with you.'],
   ['Make a beat', 'Press the play button. On the Steps tab pick Kick, Snare or Hat, then tap the 16 squares to switch hits on and off. They play left to right, top row first.'],
   ['Start a song in a style', 'Tap Genre, choose what you are making, try the suggested drums, bass and slider sound, then tap Use these. Choose Add one under Starter beat for a ready-made beat.'],
+  ['Change the key, or pick your own notes', 'On the Sound tab tap Key. Choose the starting note and mood, or make the slider two octaves long. On the My notes tab, pick up to 12 notes from any octave and the slider holds just those. Tap one to play it.'],
   ['Change the bass sound', 'On the Sound tab tap Bass sound, then pick a deep bass or any synth sound. Deep and Higher at the top set how low it plays.'],
   ['Change the bass notes', 'Pick Bass, tap a square, then use the slider to choose its note. Tap the square again when done. While a square is selected, "Remove" clears it.'],
-  ['Change speed, drum kit, synth sound or mood', 'Open the Sound tab. Speed is how fast the beat goes. Drum kit and Synth sound open a list where a tap plays each one. Mood changes which notes are on the slider: Bright sounds happy, Dark sounds sad or tense, Simple has fewer notes and is the hardest to get wrong.'],
+  ['Change speed, drum kit, synth sound or mood', 'Open the Sound tab. Speed is how fast the beat goes. Drum kit and Synth sound open a list where a tap plays each one. Key sets which notes are on the slider: pick what note it starts on, and a mood. Bright sounds happy, Dark sounds sad or tense, Simple has fewer notes and is the hardest to get wrong.'],
   ['The other Sound settings', 'Bass sound: Deep plays the bass line low, Higher lifts it up. Octave − +: Bass too means the octave buttons move the bass line along with the slider, Slider only leaves the bass where it is. Bend notes makes the slider glide smoothly between notes. The vibration on taps can be turned off at the bottom of this guide.'],
   ['Record my own sound', 'Tap Record and make a sound, up to 10 seconds, then tap Stop. Or tap Load file to pick one from your phone, up to 12 seconds. It goes to an empty pad, or to the pad you picked if that one is already yours.'],
   ['Find a sound I recorded before', 'Tap My sounds above the pads. Every sound you have recorded or loaded is there. Tap one to hear it, then tap A, B, C or D to put it on that pad. You can rename or delete sounds there too.'],
   ['Play my sound like an instrument', 'Tap "Slider plays" above the slider until it names your pad. Now the slider plays your sound at each note. Tap it again to go back to the synth.'],
   ['The pitch button under each pad', 'It sets how high or low that pad plays. Tap it to see the choices. As recorded leaves the sound alone. In tune nudges it to match the music. Pitch: bass makes it go up and down along with the bass line. Pitch: above bass does the same, a bit higher.'],
-  ['Make hip-hop or rap beats', 'On the Sound tab choose the Boom bap drum kit, set Speed to about 92, Mood to Dark and Bounce to Medium. Then tap squares on the Steps tab: a kick on 1 and 11, a snare on 5 and 13, and hats on every other square is a good start.'],
+  ['Make hip-hop or rap beats', 'On the Sound tab choose the Boom bap drum kit, set Speed to about 92, the Key mood to Dark and Bounce to Medium. Then tap squares on the Steps tab: a kick on 1 and 11, a snare on 5 and 13, and hats on every other square is a good start.'],
   ['Find hip-hop sounds', 'On the Sound tab tap Synth sound, then the Hip-hop tab. For the classic whistling G-funk lead choose G-funk whine, hold the slider and drag up and down. For bass, choose 808 boom or Upright bass and tap Octave minus once or twice.'],
   ['Sound credits', 'Rhodes keys: jRhodes3d by J. Learman, licensed CC BY. Upright bass: D. Smolken, public domain (CC0). Other recorded sounds: Sonic Pi and WaveEdit, public domain (CC0).'],
   ['Use a loop', 'Tap Load file and pick a loop. Pads hold up to 12 seconds. Tap "Fit beat" to make it last a whole number of beats, then on the Steps tab put it on the first square of Samples. While a long sound plays, the button in the corner of its pad says Stop.'],
@@ -1717,14 +1732,71 @@ function applyGenre(){
   if (ac && gate) gateOff();
   state.bpm = g.bpm; state.swing = SWINGS[g.swing].v; state.scale = g.scale;
   state.kit = chosen.drums; state.bass = chosen.bass; state.bassDrop = 1; state.tone = chosen.lead; state.src = 'synth';
-  const top = segCount() - 1, fit = v => (v >= 0 ? Math.min(v, top) : -1);
-  for (const p of state.patterns){ p.bass = p.bass.map(fit); p.padNote = p.padNote.map(fit); }
+  fitSteps();
   if (chosen.beat){ const T = state.tracks; T.kick = row(g.k); T.snare = row(g.s); T.hat = row(g.h); T.bass = sparse(g.b); edit = -1; }
-  state.idx = Math.min(state.idx, top);
   loadKit(KITS[state.kit]); if (bassDef(state.bass).file) want(bassDef(state.bass).file);
   applyTone(); retune(); paintTuning(); paintSeq(); save(); refit(); buzz(12);
   closeSheet();
   say(chosen.beat ? g.name + ' set up with a new beat. Press play; ↶ brings your old beat back.' : g.name + ' set up. Your beat is the same.', 3600);
+}
+/* ---------- key and notes ---------- */
+/* keep every saved step on the slider: a note that no longer fits drops by an octave */
+function fitSteps(){
+  const top = segCount() - 1, len = SCALES[state.scale].steps.length;
+  const fit = v => { if (v < 0) return -1; while (v > top) v -= len; return v; };
+  for (const p of state.patterns){ p.bass = p.bass.map(fit); p.padNote = p.padNote.map(fit); }
+  state.idx = Math.min(state.idx, top);
+}
+let keyTab = 0, noteOct = 4;
+function keyChanged(){
+  keyRoot = state.root; if (ac && gate) gateOff();
+  fitSteps(); retune(); paintTuning(); save(); buildKey(); buzz(8);
+}
+function soundNote(m){
+  audio();
+  const v = 100 + state.tone, d = bassDef(v);
+  (d.file ? want(d.file) : Promise.resolve(true)).then(buf => { if (buf) tryWith('bass', v, () => bassNote(ac.currentTime + 0.02, mtof(m), 0.3)); });
+}
+function buildKey(){
+  const body = $('sheet-body'); body.textContent = ''; sheetTiles = [];
+  $('sheet-title').textContent = 'Key and notes'; $('sheet-hint').textContent = '';
+  const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const set = (cls, items) => {
+    const w = make('div', 'tonetabs ' + cls); w.setAttribute('role', 'group');
+    for (const [name, id, on, click] of items){
+      const b = make('button', 'cap', name); b.id = id; b.setAttribute('aria-selected', on); b.addEventListener('click', click); w.appendChild(b);
+    }
+    body.appendChild(w); return w;
+  };
+  const label = t => body.appendChild(make('span', 'lbl', t));
+  set('two', [['Key', 'keytab-0', keyTab === 0, () => { keyTab = 0; buildKey(); }], ['My notes', 'keytab-1', keyTab === 1, () => { keyTab = 1; buildKey(); }]]);
+  if (keyTab === 0){
+    label('Starts on');
+    set('six', KEY_NAMES.map((n, i) => [n, 'root-' + i, state.root === i, () => { state.root = i; keyChanged(); soundNote(60 + i); }]));
+    label('Mood');
+    set('', MOODS.map((n, i) => [n, 'mood-' + i, state.scale === i, () => { state.scale = i; keyChanged(); }]));
+    label('Slider length');
+    set('two', [['1 octave', 'span-1', state.span === 1, () => { state.span = 1; keyChanged(); }], ['2 octaves', 'span-2', state.span === 2, () => { state.span = 2; keyChanged(); }]]);
+    body.appendChild(make('p', 'gsum', 'Octave − and + move the slider higher or lower.'));
+    return;
+  }
+  label('Slider plays');
+  set('two', [['Notes in key', 'mine-off', !state.useMine, () => { state.useMine = false; keyChanged(); }],
+    ['My notes', 'mine-on', state.useMine, () => { if (!state.mine.length){ say('Tap some notes below first'); return; } state.useMine = true; keyChanged(); }]]);
+  label('Tap notes to add or remove');
+  set('two', [['− Lower', 'noct-down', false, () => { noteOct = Math.max(2, noteOct - 1); buildKey(); }], ['Higher +', 'noct-up', false, () => { noteOct = Math.min(6, noteOct + 1); buildKey(); }]]);
+  const names = useFlat(state.scale) ? FLAT : SHARP;
+  set('six', names.map((n, i) => {
+    const m = 12 * (noteOct + 1) + i;
+    return [n + noteOct, 'note-' + i, state.mine.includes(m), () => {
+      if (state.mine.includes(m)) state.mine = state.mine.filter(x => x !== m);
+      else if (state.mine.length >= 12){ say('12 notes is the most. Remove one first.'); return; }
+      else { state.mine = [...state.mine, m].sort((a, b) => a - b); soundNote(m); }
+      state.useMine = state.mine.length > 0; state.myIdx = 0; keyChanged();
+    }];
+  }));
+  body.appendChild(make('p', 'gsum', state.mine.length ? 'Your notes: ' + state.mine.map(m => noteName(m, state.scale)).join('  ') : 'No notes yet. Pick up to 12, from any octave.'));
+  set('', [['Clear my notes', 'mine-clear', false, () => { state.mine = []; state.useMine = false; keyChanged(); }]]);
 }
 /* ---------- picker: one sheet for drum kits and synth tones; a tap chooses and plays a preview ---------- */
 let sheetKind = null, sheetTiles = [], pvTimers = [];
@@ -1785,14 +1857,14 @@ let pvHome = null;   /* the slider note to return to after a preview */
 function stopPreview(){
   pvTimers.forEach(clearTimeout); pvTimers = [];
   if (ac && gate) gateOff();
-  if (pvHome != null){ const h = Math.min(pvHome, segCount() - 1); pvHome = null; setLead(midiFor(h, state.oct, state.scale), h); }
+  if (pvHome != null){ const h = Math.min(pvHome, leadCount() - 1); pvHome = null; setLead(leadAt(h), h); }
 }
 function previewTone(){
   stopPreview();
   const tn = tone();
   const go = () => {
-    stopPreview(); pvHome = state.idx;
-    const top = segCount() - 1, at = d => midiFor(Math.min(d, top), state.oct, state.scale);
+    stopPreview(); pvHome = cur();
+    const top = leadCount() - 1, at = d => leadAt(Math.min(d, top));
     setLead(at(0), 0); gateOn();
     pvTimers = [
       setTimeout(() => setLead(at(2), Math.min(2, top)), 170),
@@ -1828,6 +1900,11 @@ function openSheet(kind, keepTab){
   const body = $('sheet-body'); body.textContent = '';
   $('sheet-hint').textContent = kind === 'help' ? '' : 'Tap to hear and choose';
   $('sheet-title').textContent = kind === 'kit' ? 'Drum kit' : kind === 'tone' ? 'Synth sound' : kind === 'bass' ? 'Bass sound' : 'How do I…?';
+  if (kind === 'key'){
+    keyTab = state.useMine ? 1 : 0; noteOct = state.oct >= 2 && state.oct <= 6 ? state.oct : 4; buildKey();
+    const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
+    return;
+  }
   if (kind === 'genre'){
     pick = null; buildGenre();
     const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
@@ -2043,16 +2120,16 @@ hold.addEventListener('contextmenu', e => e.preventDefault());
 const strip = $('strip'), line = $('strip-line');
 let stripPointer = null;
 function stripAt(y){
-  const r = strip.getBoundingClientRect(), n = segCount();
+  const r = strip.getBoundingClientRect(), n = leadCount();
   const frac = Math.max(0, Math.min(0.9999, 1 - (y - r.top) / r.height)), pos = frac * n;
   line.style.top = ((1 - frac) * r.height - 1.5) + 'px';
   if (state.glide){
     const p = Math.max(0, Math.min(n - 1, pos - 0.5)), lo = Math.floor(p), hi = Math.min(lo + 1, n - 1);
-    const a = midiFor(lo, state.oct, state.scale), b = midiFor(hi, state.oct, state.scale);
+    const a = leadAt(lo), b = leadAt(hi);
     setLead(a + (b - a) * (p - lo), Math.round(p));
   } else {
     const idx = Math.floor(pos);
-    setLead(midiFor(idx, state.oct, state.scale), idx);
+    setLead(leadAt(idx), idx);
   }
 }
 strip.addEventListener('pointerdown', e => {
@@ -2066,7 +2143,7 @@ const stripUp = e => {
   if (e.pointerId !== stripPointer) return;
   stripPointer = null; strip.classList.remove('touch');
   if (stripGate){ stripGate = false; if (!state.latch && !holdDown && ac) gateOff(); }
-  if (state.glide) setLead(midiFor(state.idx, state.oct, state.scale), state.idx);
+  if (state.glide) setLead(leadAt(cur()), cur());
 };
 strip.addEventListener('pointerup', stripUp);
 strip.addEventListener('pointercancel', stripUp);
@@ -2074,8 +2151,8 @@ strip.addEventListener('keydown', e => {
   const d = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
   if (!d) return;
   e.preventDefault();
-  const idx = Math.max(0, Math.min(segCount() - 1, state.idx + d));
-  setLead(midiFor(idx, state.oct, state.scale), idx);
+  const idx = Math.max(0, Math.min(leadCount() - 1, cur() + d));
+  setLead(leadAt(idx), idx);
 });
 
 /* desktop keys: Space holds, 1-8 pick a note, Z and X change octave, Enter plays */
@@ -2085,7 +2162,7 @@ document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key >= '1' && e.key <= '8'){
     const idx = +e.key - 1;
-    if (idx < segCount()) setLead(midiFor(idx, state.oct, state.scale), idx);
+    if (idx < leadCount()) setLead(leadAt(idx), idx);
   } else if (e.key === 'z' || e.key === 'Z') setOct(state.oct - 1);
   else if (e.key === 'x' || e.key === 'X') setOct(state.oct + 1);
   else if (typing(e)) return;
