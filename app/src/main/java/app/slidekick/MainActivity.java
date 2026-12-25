@@ -2,17 +2,26 @@ package app.slidekick;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+
+import java.io.IOException;
+import java.io.OutputStream;
 
 /** Shows the synth, which ships inside the app as assets, in a full-screen WebView. */
 public class MainActivity extends Activity {
@@ -83,8 +92,89 @@ public class MainActivity extends Activity {
             }
         });
 
+        // the page is our own bundled file, the only thing this WebView ever loads
+        web.addJavascriptInterface(new SongFiles(), "SlidekickFiles");
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    /** Saves a finished song to Downloads (Android 10 and later), in pieces sent by the page, and shares it. */
+    private class SongFiles {
+        private OutputStream out;
+        private Uri writing;
+        private Uri saved;
+
+        @JavascriptInterface
+        public synchronized boolean begin(String name) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
+            discard();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, name.replaceAll("[^A-Za-z0-9 ._-]", ""));
+            values.put(MediaStore.Downloads.MIME_TYPE, "audio/x-wav");
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            try {
+                writing = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (writing == null) return false;
+                out = getContentResolver().openOutputStream(writing);
+                return out != null;
+            } catch (IOException | RuntimeException failed) {
+                discard();
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public synchronized boolean chunk(String base64) {
+            if (out == null) return false;
+            try {
+                out.write(Base64.decode(base64, Base64.DEFAULT));
+                return true;
+            } catch (IOException | RuntimeException failed) {
+                discard();
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public synchronized boolean finish() {
+            if (out == null || writing == null) return false;
+            try {
+                out.close();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.IS_PENDING, 0);
+                getContentResolver().update(writing, values, null, null);
+                saved = writing;
+                out = null;
+                writing = null;
+                return true;
+            } catch (IOException | RuntimeException failed) {
+                discard();
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public synchronized void share() {
+            if (saved == null) return;
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("audio/x-wav");
+            send.putExtra(Intent.EXTRA_STREAM, saved);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(send, "Share your song"));
+        }
+
+        /** Removes a half-written file. */
+        private void discard() {
+            try {
+                if (out != null) out.close();
+            } catch (IOException ignored) {
+                // the file is deleted below anyway
+            }
+            if (writing != null) getContentResolver().delete(writing, null, null);
+            out = null;
+            writing = null;
+        }
     }
 
     @Override

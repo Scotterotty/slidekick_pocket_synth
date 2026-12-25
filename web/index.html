@@ -113,6 +113,15 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .tonetabs.six button{padding:0; font-size:13px}
 .strip-notes.many .sn{min-height:0; font-size:11px}
 .strip-notes.many .sn em{display:none}
+.studio{flex:none; height:34px; border-radius:10px; font-weight:700; font-size:13px; color:var(--lead); border-color:var(--lead)}
+.bigbtn{flex:none; height:48px; border-radius:12px; font-weight:700; font-size:15px; color:var(--ink); background:var(--lead); border-color:var(--lead)}
+@media (max-height:640px){
+  .chain-cap{display:none}
+  #sheet-body.studio-body{gap:5px}
+  .studio-body .bigbtn{height:34px; font-size:13px}
+  .studio-body .tonetabs button{height:30px; min-height:0}
+  .studio-body .gsum{font-size:11px; margin:0}
+}
 #undo{font-family:var(--font-body); font-size:17px; color:var(--text)}
 .help{flex:none; width:30px; height:30px; border-radius:50%; font-family:var(--font-display); font-size:13px; font-weight:700; color:var(--lead)}
 .choices{display:flex; flex-direction:column; gap:6px}
@@ -315,7 +324,8 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
     </div>
     <div class="panel chain-view" id="view-chain" hidden>
       <div class="chain" id="chain" aria-label="Chain of patterns"></div>
-      <p class="chain-cap">Plays in this order, one bar each, then repeats. Turn on Song up top to hear it.</p>
+      <p class="chain-cap">One bar each, then repeats. Turn on Song up top.</p>
+      <button id="studio" class="studio cap" aria-haspopup="dialog">Vocals &amp; save song</button>
     </div>
     <div class="panel sound" id="view-sound" hidden>
       <div class="chip cap"><span class="lbl">Speed</span>
@@ -824,7 +834,7 @@ function audio(){
     limit.curve = lc; out.gain.value = 0.5; comp.connect(out); out.connect(limit); limit.connect(ac.destination);
     front = ac.createGain(); front.gain.value = 1.8; front.connect(out);
     backing = ac.createGain(); backing.gain.value = BACKING; backing.connect(master);
-    analyser = ac.createAnalyser(); analyser.fftSize = 512; scopeBuf = new Uint8Array(analyser.fftSize); limit.connect(analyser);
+    analyser = ac.createAnalyser(); analyser.fftSize = 512; scopeBuf = new Uint8Array(analyser.fftSize); limit.connect(analyser); tap = limit;
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     const o1 = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), v = ac.createGain();
@@ -1185,6 +1195,11 @@ let playing = false, step = 0, nextTime = 0, timer = 0, queue = [], shown = -1;
 function tick(){
   const len = 60 / state.bpm / 4;
   while (nextTime < ac.currentTime + 0.12){
+    if (step === 0){
+      barNo++;
+      if (take && barNo >= take.bars){ endTake(nextTime); return; }
+      playVocal(nextTime);
+    }
     if (step === 0 && state.chainOn && state.chain.length){   /* each bar, move to the next pattern in the chain */
       chainPos = (chainPos + 1) % state.chain.length;
       if (state.pat !== state.chain[chainPos]){ state.pat = state.chain[chainPos]; edit = -1; paintSeq(); }
@@ -1200,9 +1215,9 @@ function tick(){
     nextTime += len; step = (step + 1) % 16;
   }
 }
-function start(){
+function start(wait){
   if (playing) return;
-  audio(); playing = true; step = 0; chainPos = -1; queue = []; nextTime = ac.currentTime + 0.06;
+  audio(); playing = true; step = 0; chainPos = -1; barNo = -1; queue = []; nextTime = ac.currentTime + 0.06 + (wait > 0 ? wait : 0);
   timer = setInterval(tick, 25); tick(); wake();
   paintBar(); paintChain();
 }
@@ -1210,6 +1225,7 @@ function stop(){
   pads.forEach((p, i) => stopPad(i));
   if (!playing) return;
   playing = false; clearInterval(timer); queue = [];
+  stopVocal(); if (take) stopTake();
   if (shown >= 0) stepEls[shown].classList.remove('now');
   shown = -1; chainPos = -1; paintBar(); paintChain();
 }
@@ -1344,6 +1360,8 @@ function paintStatus(){
   const el = $('status'); let text, kind = '';
   if (toast){ text = toast; kind = 'toast'; }
   else if (recorder){ text = 'Recording. Tap Stop when done.'; kind = 'live'; }
+  else if (take){ const bar = barNo < 0 ? 0 : Math.min(barNo + 1, take.bars); kind = 'live';
+    text = !bar ? 'Get ready: count of four' : (take.kind === 'vocal' ? 'Recording your voice' : 'Saving your song') + ' · bar ' + bar + ' of ' + take.bars + (take.kind === 'vocal' ? ' · stop button keeps it' : ' · stop button cancels'); }
   else if (tuning >= 0){ text = 'Use the slider to pick the note pad ' + PAD_IDS[tuning] + ' sounds like'; kind = 'edit'; }
   else if (edit >= 0){ text = 'Step ' + (edit + 1) + ': the slider sets its note. Tap it again when done.'; kind = 'edit'; }
   else if (copyArmed){ text = 'Tap a pattern number to paste pattern ' + (state.pat + 1) + ' into it'; kind = 'edit'; }
@@ -1588,6 +1606,7 @@ function setPadSample(i, data, sr, name, from){
 }
 
 $('play').addEventListener('click', () => { buzz(8); playing ? stop() : start(); });
+$('studio').addEventListener('click', () => openSheet('studio'));
 $('chain-on').addEventListener('click', () => { state.chainOn = !state.chainOn; chainPos = -1; buzz(6); paintBar(); paintChain(); save(); if (state.chainOn && state.chain.length) say('Song on: patterns play in the order on the Song tab'); else if (!state.chainOn) say('Song off: the pattern you pick keeps looping'); if (state.chainOn && !state.chain.length) say('The song is empty. Add patterns on the Song tab.'); });
 document.querySelectorAll('#views button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 $('act').addEventListener('click', () => {
@@ -1633,6 +1652,8 @@ const GUIDE = [
   ['Play notes', 'Touch the tall slider on the right and slide up and down. Every spot is a note that fits the music. The Hold button keeps the last note ringing, and Stay on keeps it going until you tap Hold again.'],
   ['Go higher or lower', 'Use Octave − and + under the sample pads. An octave is one full set of notes, so + plays the same notes higher and − plays them lower. The slider relabels, and the bass line moves with you.'],
   ['Make a beat', 'Press the play button. On the Steps tab pick Kick, Snare or Hat, then tap the 16 squares to switch hits on and off. They play left to right, top row first.'],
+  ['Sing over your loop', 'On the Song tab tap Vocals & save song. Wear headphones, pick a length and tap Record vocals. After the count of four, sing. If your voice sounds late, tap Earlier.'],
+  ['Save your song', 'In Vocals & save song tap Save song file. The song plays once and is saved with your voice and anything you play live on the slider or pads. In the app it goes to your Downloads folder.'],
   ['Use a ready-made beat', 'Tap Beats. Pick which pattern to fill, then tap a beat and it starts playing. Do the same for other patterns. The undo arrow brings back what was there.'],
   ['Start a song in a style', 'Tap Beats, then By genre, choose what you are making, try the suggested drums, bass and slider sound, then tap Use these. Choose Add one under Starter beat for a ready-made beat.'],
   ['Change the key, or pick your own notes', 'On the Sound tab tap Key. Choose the starting note and mood, or make the slider two octaves long. On the My notes tab, pick up to 12 notes from any octave and the slider holds just those. Tap one to play it.'],
@@ -1868,6 +1889,151 @@ function buildKey(){
   body.appendChild(make('p', 'gsum', state.mine.length ? 'Your notes: ' + state.mine.map(m => noteName(m, state.scale)).join('  ') : 'No notes yet. Pick up to 12, from any octave.'));
   set('', [['Clear my notes', 'mine-clear', false, () => { state.mine = []; state.useMine = false; keyChanged(); }]]);
 }
+/* ---------- vocals and saving the song ----------
+   One vocal take, sung over the loop and replayed in step with it. "Save song file" plays the loop once and
+   records exactly what comes out, including anything played live, into a WAV file. */
+let tap = null, take = null, vocal = null, vocalBuf = null, vocalSrc = null, barNo = -1, lengthPick = 1, voiceOn = true, delArmed = false, savedName = '';
+const BLOCK = 4096;
+const inSong = () => state.chainOn && state.chain.length > 0;
+/* how many bars a take lasts: whole trips through the song, or 4, 8 or 16 bars of one pattern */
+const lengths = () => (inSong() ? [1, 2, 4].map(n => [n + '× song', state.chain.length * n]) : [4, 8, 16].map(n => [n + ' bars', n]));
+const barSecs = () => 240 / state.bpm;
+function stopVocal(){ if (vocalSrc){ try { vocalSrc.stop(); } catch (e) {} vocalSrc = null; } }
+function setVocal(v){
+  vocal = v; vocalBuf = null;
+  if (v){ let peak = 0; for (let i = 0; i < v.data.length; i++) peak = Math.max(peak, Math.abs(v.data[i])); v.level = Math.min(8, 0.75 / Math.max(peak, 0.01)); }
+}
+function saveVocal(){
+  padStore.put('vocal', vocal && {pcm:toPcm(vocal.data), sr:vocal.sr, bars:vocal.bars, bpm:vocal.bpm, offset:vocal.offset, vol:vocal.vol}).catch(() => say('Couldn\'t keep the vocal on this phone. It stays until you close the app.', 5000));
+}
+function playVocal(t){
+  if (!vocal || !voiceOn || (take && take.kind === 'vocal') || state.bpm !== vocal.bpm || barNo % vocal.bars) return;
+  if (!vocalBuf){ vocalBuf = ac.createBuffer(1, vocal.data.length, vocal.sr); vocalBuf.getChannelData(0).set(vocal.data); }
+  if (vocalSrc){ try { vocalSrc.stop(t); } catch (e) {} }
+  const src = ac.createBufferSource(), g = ac.createGain(), off = vocal.offset / 1000;
+  src.buffer = vocalBuf; g.gain.value = vocal.level * vocal.vol; src.connect(g); g.connect(front);
+  src.start(t + Math.max(0, off), Math.max(0, -off)); vocalSrc = src;   /* a minus nudge skips the start, so the voice lands earlier */
+}
+function click(t, high){
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.value = high ? 1760 : 1175; g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+  o.connect(g); g.connect(front); o.start(t); o.stop(t + 0.08);
+}
+async function beginTake(kind){
+  if (take || recorder) return;
+  audio(); stop(); stopPreview();
+  const picked = lengths()[lengthPick][1], bars = kind === 'save' && vocal && voiceOn ? vocal.bars : picked;
+  let stream = null;
+  if (kind === 'vocal'){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ micOff(); return; }
+    try { stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}}); }
+    catch (e) { micOff(); return; }
+    voiceOn = true;
+  }
+  closeSheet();
+  if (!ac.createScriptProcessor){ say('This phone can\'t record the song.'); return; }
+  const beat = 60 / state.bpm, wait = kind === 'vocal' ? beat * 4 : 0.15, sr = ac.sampleRate;
+  const tail = kind === 'save' ? 1.5 : 0.6;
+  take = {kind, bars, stream, sr, bpm:state.bpm, data:new Float32Array(Math.ceil((bars * barSecs() + tail) * sr)), tail, done:false};
+  const proc = ac.createScriptProcessor(BLOCK, 1, 1), mute = ac.createGain(), from = stream ? ac.createMediaStreamSource(stream) : tap;
+  mute.gain.value = 0; from.connect(proc); proc.connect(mute); mute.connect(ac.destination);
+  take.proc = proc; take.from = from;
+  if (kind === 'vocal') for (let k = 0; k < 4; k++) click(ac.currentTime + 0.06 + k * beat, k === 0);
+  take.t0 = ac.currentTime + 0.06 + wait;
+  const mine = take;
+  proc.onaudioprocess = e => {
+    const d = e.inputBuffer.getChannelData(0), at = Math.round((e.playbackTime - 2 * BLOCK / sr - mine.t0) * sr);   /* when this block was heard, from the first beat */
+    for (let i = Math.max(0, -at); i < d.length && at + i < mine.data.length; i++) mine.data[at + i] = d[i];
+  };
+  start(wait); paintStatus();
+  mine.tick = setInterval(paintStatus, 200);
+}
+/* the last bar has been scheduled: let it ring out, then keep the take */
+function endTake(t){
+  clearInterval(timer);
+  const mine = take;
+  mine.done = true;
+  mine.timeout = setTimeout(() => { if (take === mine) stop(); }, (t - ac.currentTime + mine.tail) * 1000 + 250);
+}
+function stopTake(){
+  const mine = take; take = null;
+  clearTimeout(mine.timeout); clearInterval(mine.tick);
+  mine.proc.onaudioprocess = null;
+  try { mine.from.disconnect(mine.proc); mine.proc.disconnect(); } catch (e) {}
+  if (mine.stream) mine.stream.getTracks().forEach(t => t.stop());
+  const heard = ac.currentTime - mine.t0 > 0.5;
+  if (mine.kind === 'vocal'){
+    if (!heard){ say('Stopped before the first beat. Nothing recorded.'); paintStatus(); return; }
+    const late = Math.min(0.25, (ac.outputLatency || ac.baseLatency || 0.04) + 0.05);   /* a first guess at the phone's delay */
+    setVocal({data:mine.data, sr:mine.sr, bars:mine.bars, bpm:mine.bpm, offset:-Math.round(late * 100) * 10, vol:1});
+    saveVocal(); say('Got it. Press play to hear it with the beat.', 3600);
+    setTimeout(() => { if (!playing && !take) openSheet('studio'); }, 50);
+  } else if (!mine.done){ say('Stopped. No file was saved.'); }
+  else writeSong(mine);
+  paintStatus();
+}
+function wavBytes(data, sr){
+  const out = new Uint8Array(44 + data.length * 2), v = new DataView(out.buffer);
+  const tag = (at, t) => { for (let i = 0; i < 4; i++) out[at + i] = t.charCodeAt(i); };
+  tag(0, 'RIFF'); v.setUint32(4, 36 + data.length * 2, true); tag(8, 'WAVE'); tag(12, 'fmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  tag(36, 'data'); v.setUint32(40, data.length * 2, true);
+  for (let i = 0; i < data.length; i++) v.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, data[i])) * 32767), true);
+  return out;
+}
+async function writeSong(t){
+  const d = new Date(), two = n => String(n).padStart(2, '0');
+  const name = 'Slidekick ' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()) + '.wav';
+  const bytes = wavBytes(t.data, t.sr);
+  try {
+    if (window.SlidekickFiles){
+      if (!SlidekickFiles.begin(name)) throw 0;
+      for (let i = 0; i < bytes.length; i += 0x30000){
+        let s = ''; const part = bytes.subarray(i, i + 0x30000);
+        for (let k = 0; k < part.length; k += 0x8000) s += String.fromCharCode.apply(null, part.subarray(k, k + 0x8000));
+        if (!SlidekickFiles.chunk(btoa(s))) throw 0;
+      }
+      if (!SlidekickFiles.finish()) throw 0;
+      savedName = name; say('Saved to Downloads: ' + name, 5000); openSheet('studio'); return;
+    }
+    const blob = new Blob([bytes], {type:'audio/wav'});
+    const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+    if (dl) await dl.save({filename:name, data:blob});
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+    say('Song file ready: ' + name, 5000);
+  } catch (e) { say(window.SlidekickFiles ? 'Couldn\'t save. It needs Android 10 or newer and some free space.' : 'Couldn\'t save the file. Try again.', 5000); }
+}
+function buildStudio(){
+  const body = $('sheet-body'); body.textContent = ''; body.classList.add('studio-body'); sheetTiles = [];
+  $('sheet-title').textContent = 'Vocals and save'; $('sheet-hint').textContent = '';
+  const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const set = (cls, items) => {
+    const w = make('div', 'tonetabs ' + cls); w.setAttribute('role', 'group');
+    for (const [name, id, on, click] of items){
+      const b = make('button', 'cap', name); b.id = id; b.setAttribute('aria-selected', on); b.addEventListener('click', () => { buzz(6); click(); }); w.appendChild(b);
+    }
+    body.appendChild(w);
+  };
+  const big = (name, id, click) => { const b = make('button', 'bigbtn cap', name); b.id = id; b.addEventListener('click', () => { buzz(10); click(); }); body.appendChild(b); };
+  body.appendChild(make('span', 'lbl', inSong() ? 'Length: times through your song' : 'Length: pattern ' + (state.pat + 1) + ' on repeat'));
+  set('', lengths().map(([name], i) => [name, 'len-' + i, lengthPick === i, () => { lengthPick = i; buildStudio(); }]));
+  big(vocal ? '● Record vocals again' : '● Record vocals', 'voc-rec', () => beginTake('vocal'));
+  body.appendChild(make('p', 'gsum', 'Wear headphones, or the mic picks up the beat. You get a count of four.'));
+  if (vocal){
+    if (state.bpm !== vocal.bpm) set('', [['Set speed back to ' + vocal.bpm + ' to hear your voice', 'voc-bpm', false, () => { stop(); state.bpm = vocal.bpm; paintTuning(); save(); buildStudio(); }]]);
+    set('', [[voiceOn ? 'Voice on' : 'Voice off', 'voc-on', voiceOn, () => { voiceOn = !voiceOn; if (!voiceOn) stopVocal(); buildStudio(); }],
+      ['Play', 'voc-play', false, () => { voiceOn = true; stop(); start(); buildStudio(); }],
+      [delArmed ? 'Tap again' : 'Delete', 'voc-del', delArmed, () => { if (!delArmed){ delArmed = true; } else { delArmed = false; stopVocal(); setVocal(null); saveVocal(); } buildStudio(); }]]);
+    const change = (key, by, lo, hi) => { vocal[key] = Math.round(Math.max(lo, Math.min(hi, vocal[key] + by)) * 100) / 100; saveVocal(); buildStudio(); };
+    body.appendChild(make('span', 'lbl', 'Voice volume ' + Math.round(vocal.vol * 100) + '%'));
+    set('two', [['Quieter', 'vol-down', false, () => change('vol', -0.2, 0.2, 2)], ['Louder', 'vol-up', false, () => change('vol', 0.2, 0.2, 2)]]);
+    body.appendChild(make('span', 'lbl', 'Voice timing ' + (vocal.offset > 0 ? '+' : '') + vocal.offset + ' ms'));
+    set('two', [['← Earlier', 'off-early', false, () => change('offset', -20, -500, 500)], ['Later →', 'off-late', false, () => change('offset', 20, -500, 500)]]);
+  }
+  big('Save song file', 'song-save', () => beginTake('save'));
+  if (vocal && voiceOn) body.appendChild(make('p', 'gsum', 'Saves ' + vocal.bars + ' bars, the length of your voice take.'));
+  if (savedName && window.SlidekickFiles) set('', [['Share the last saved song', 'song-share', false, () => SlidekickFiles.share()]]);
+}
 /* ---------- picker: one sheet for drum kits and synth tones; a tap chooses and plays a preview ---------- */
 let sheetKind = null, sheetTiles = [], pvTimers = [];
 const SHAPES = {sine:i => Math.sin(2 * Math.PI * i / 255), sawtooth:i => 2 * i / 255 - 1, square:i => (i < 128 ? 0.8 : -0.8), triangle:i => 1 - 4 * Math.abs(i / 255 - 0.5)};
@@ -1964,12 +2130,18 @@ function choose(i, tile){
   buzz(8); pop(tile, 1.07, 150); paintSheet();
 }
 function openSheet(kind, keepTab){
+  $('sheet-body').classList.remove('studio-body');
   if (kind === 'bass' && !keepTab) bassTab = state.bass >= 100 ? toneGroup(TONES[state.bass - 100]) + 1 : 0;
   audio(); sheetKind = kind; sheetTiles = [];
   if (kind === 'tone' && !keepTab) toneTab = toneGroup(tone());   /* open on the tab holding the current sound */
   const body = $('sheet-body'); body.textContent = '';
   $('sheet-hint').textContent = kind === 'help' ? '' : 'Tap to hear and choose';
   $('sheet-title').textContent = kind === 'kit' ? 'Drum kit' : kind === 'tone' ? 'Synth sound' : kind === 'bass' ? 'Bass sound' : 'How do I…?';
+  if (kind === 'studio'){
+    delArmed = false; buildStudio();
+    const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
+    return;
+  }
   if (kind === 'key'){
     keyTab = state.useMine ? 1 : 0; noteOct = state.oct >= 2 && state.oct <= 6 ? state.oct : 4; buildKey();
     const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
@@ -2307,6 +2479,7 @@ window.addEventListener('resize', () => { drawPads(); sizeScope(); if (sheetKind
 
 paintBar(); paintChain(); paintTuning(); drawPads(); sizeScope();
 loadKit(KITS[state.kit]); applyTone(); restorePads(); paintUndo();
+padStore.all().then(out => { const v = out.vocal; if (v && v.pcm && !vocal) setVocal({data:fromPcm(v.pcm), sr:v.sr, bars:v.bars, bpm:v.bpm, offset:v.offset, vol:v.vol}); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawPads(); sizeScope(); });
 })();
 </script>
