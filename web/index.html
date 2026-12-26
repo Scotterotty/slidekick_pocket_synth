@@ -237,6 +237,8 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .tonetabs button[aria-selected="true"]{color:var(--ink); background:var(--lead); border-color:var(--lead)}
 .tonetabs.two{grid-template-columns:repeat(2, 1fr)}
 .tonetabs.one{grid-template-columns:1fr}
+.tonetabs.five{grid-template-columns:repeat(5, minmax(0,1fr)); gap:4px}
+.tonetabs.five button{font-size:11px; padding:0; white-space:nowrap}
 .tonetabs.four{grid-template-columns:repeat(4, 1fr); gap:4px}
 .tonetabs.four button{font-size:12px; padding:0 2px; white-space:nowrap}
 .opts.lib{flex:none; grid-auto-rows:56px}
@@ -637,12 +639,15 @@ function flowBars(text){
   parts.forEach(p => {
     const key = p.name.toLowerCase();
     if (p.lines.length) known[key] = p.lines;
-    (p.lines.length ? p.lines : (key && known[key]) || []).forEach(l => lines.push({text:l, part:p.name}));
+    const own = p.lines.length ? p.lines : (key && known[key]) || [];
+    own.forEach(l => lines.push({text:l, part:p.name}));
+    if (!own.length && /^(intro|outro)\b/i.test(key)) for (let b = 0; b < 4; b++) lines.push({text:'', part:p.name});   /* music with no words */
   });
   const out = [];
   lines.forEach((l, i) => {
-    const f = flowLine(l.text);
-    for (let b = 0; b < f.bars; b++) out.push({part:l.part, words:f.words, next:lines[(i + 1) % lines.length].text, marks:f.syl.filter(x => Math.floor(x.at / 16) === b).map(x => ({at:x.at % 16, w:x.w, hard:x.hard}))});
+    const f = flowLine(l.text), next = lines[(i + 1) % lines.length].text || '(music)';
+    if (!l.text){ out.push({part:l.part, words:[], next, marks:[]}); return; }
+    for (let b = 0; b < f.bars; b++) out.push({part:l.part, words:f.words, next, marks:f.syl.filter(x => Math.floor(x.at / 16) === b).map(x => ({at:x.at % 16, w:x.w, hard:x.hard}))});
   });
   return out;
 }
@@ -1778,7 +1783,7 @@ const GUIDE = [
   ['Play notes', 'Touch the tall slider on the right and slide up and down. Every spot is a note that fits the music. The Hold button keeps the last note ringing, and Stay on keeps it going until you tap Hold again.'],
   ['Go higher or lower', 'Use Octave − and + under the sample pads. An octave is one full set of notes, so + plays the same notes higher and − plays them lower. The slider relabels, and the bass line moves with you.'],
   ['Make a beat', 'Press the play button. On the Steps tab pick Kick, Snare or Hat, then tap the 16 squares to switch hits on and off. They play left to right, top row first.'],
-  ['Put lyrics on the beat', 'On the Song tab tap Lyrics. End each bar with / or a new line, put - on its own for a short pause, and tap Verse, Chorus or Bridge to name a part. A [Chorus] with nothing under it repeats your chorus. Pick a mood. Use now puts a matching beat in the pattern you pick. Save for later keeps it in Beats, My beats. Practice lights up your words in time. It guesses syllables, so change a line if the timing feels off.'],
+  ['Put lyrics on the beat', 'On the Song tab tap Lyrics. End each bar with / or a new line, put - on its own for a short pause, and tap Intro, Verse, Chorus or Bridge to name a part. An [Intro] with no words plays 4 bars of music. A [Chorus] with nothing under it repeats your chorus. Pick a mood. Use now puts a matching beat in the pattern you pick. Save for later keeps it in Beats, My beats. Practice lights up your words in time. It guesses syllables, so change a line if the timing feels off.'],
   ['Turn lyrics into a song', 'Name your parts in Lyrics, then tap Make a song from my parts. Choose a pattern for each part, and whether to keep your steps or make new beats. The Song plays them in the order your words are written.'],
   ['Keep a beat for later', 'Tap Beats, then My beats. Save pattern keeps your steps with their speed, key and sounds. Tap a saved beat to load it. Replacing steps you made yourself takes a second tap, and the undo arrow brings them back.'],
   ['Sing over your loop', 'On the Song tab tap Vocals & save. Wear headphones, pick a length and tap Record vocals. After the count of four, sing. If your voice sounds late, tap Earlier.'],
@@ -2300,14 +2305,21 @@ function buildLyrics(){
   const box = make('textarea', 'words'); box.id = 'words'; box.maxLength = 1500; box.value = state.lyrics; box.placeholder = 'My first line /\nMy second line /\nAdd - for a short pause';
   box.setAttribute('aria-label', 'Your lyrics'); body.appendChild(box);
   /* brackets and slashes are a nuisance on a phone keyboard, so tap them in */
-  const marks = row4('four');
+  const marks = row4('five');
   const insert = part => {
+    if (part === 'Intro'){   /* always goes first, and the words after it stay a verse */
+      if (!/^\s*\[intro/i.test(box.value)){
+        box.value = '[Intro]\n' + (/^\s*\[/.test(box.value) || !box.value.trim() ? '' : '[Verse]\n') + box.value;
+        box.selectionStart = box.selectionEnd = box.value.length;
+      }
+      box.dispatchEvent(new Event('input')); return;
+    }
     const a = box.selectionStart, before = box.value.slice(0, a), gap = before && !before.endsWith('\n') ? '\n' : '';
     const add = part === '/' ? ' /\n' : gap + '[' + part + ']\n';
     box.value = before + add + box.value.slice(box.selectionEnd); box.selectionStart = box.selectionEnd = a + add.length;
     box.dispatchEvent(new Event('input'));
   };
-  ['Verse', 'Chorus', 'Bridge', '/'].forEach((n, k) => marks.appendChild(button('cap', n === '/' ? '/ bar' : '+ ' + n, 'ins-' + k, () => insert(n))));
+  ['Intro', 'Verse', 'Chorus', 'Bridge', '/'].forEach((n, k) => marks.appendChild(button('cap', n === '/' ? '/ bar' : '+ ' + n, 'ins-' + k, () => insert(n))));
   const moods = row4('four');
   const tip = make('p', 'gsum'); tip.id = 'sugg';
   const use = button('bigbtn cap', 'Use now', 'use-beat', () => {
@@ -2396,7 +2408,8 @@ function buildSong(){
 function openSong(){
   const parts = songParts();
   partPats = {}; remake = false; armed = '';
-  parts.forEach((n, k) => { partPats[n] = k < 4 ? k : 0; });
+  /* the sung parts get patterns first, then any intro or outro */
+  [...parts].sort((a, b) => /^(intro|outro)/i.test(a) - /^(intro|outro)/i.test(b)).forEach((n, k) => { partPats[n] = k < 4 ? k : 0; });
   buildSong();
 }
 /* ---------- picker: one sheet for drum kits and synth tones; a tap chooses and plays a preview ---------- */
