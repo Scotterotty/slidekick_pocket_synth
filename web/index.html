@@ -87,11 +87,11 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 @media (max-width:399px){
   .bench-bar, .bench-acts{gap:4px !important}
   .bench-bar .seg button{padding-left:6px !important; padding-right:6px !important; font-size:12px}
-  #genre{padding:0 6px !important}
+  #genre, #len{padding:0 6px !important}
   #act{font-size:11px; white-space:nowrap}
   .bench-acts .help{width:28px !important; min-width:28px}
 }
-#genre{height:32px; padding:0 9px; border-radius:10px; font-size:12px; font-weight:600; color:var(--text); white-space:nowrap}
+#genre, #len{height:32px; padding:0 9px; border-radius:10px; font-size:12px; font-weight:600; color:var(--text); white-space:nowrap}
 .genres.beats button{gap:2px; font-size:13px; padding:3px}
 .genres.beats button[aria-pressed="true"]{border-color:var(--lead); box-shadow:0 0 0 1px var(--lead)}
 .bmap{display:grid; grid-template-columns:repeat(16, 1fr); gap:1px; width:100%; max-width:92px}
@@ -362,7 +362,7 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
         <button role="tab" id="tab-view-chain" data-view="chain">Song</button>
         <button role="tab" id="tab-view-sound" data-view="sound">Sound</button>
       </div>
-      <div class="bench-acts"><button id="act" class="link"></button><button id="genre" class="genre cap" aria-haspopup="dialog">Beats</button><button id="undo" class="help cap" aria-label="Undo" disabled>↶</button><button id="help" class="help cap" aria-label="How do I? Open the guide">?</button></div>
+      <div class="bench-acts"><button id="act" class="link"></button><button id="genre" class="genre cap" aria-haspopup="dialog">Beats</button><button id="len" class="genre cap" hidden>Length</button><button id="undo" class="help cap" aria-label="Undo" disabled>↶</button><button id="help" class="help cap" aria-label="How do I? Open the guide">?</button></div>
     </div>
     <div class="panel steps-view" id="view-steps">
       <div class="tabs" role="tablist" id="tabs"></div>
@@ -727,7 +727,8 @@ const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: re
 const PATS = 6, PAT_IDS = [...Array(PATS).keys()];
 const row = on => Array.from({length:16}, (_, i) => on.includes(i));
 const sparse = map => Array.from({length:16}, (_, i) => (i in map ? map[i] : -1));
-const pattern = (k, s, h, b, p) => ({kick:row(k), snare:row(s), hat:row(h), bass:sparse(b), pads:sparse(p), padNote:sparse({})});
+const noLen = () => Array(16).fill(0);   /* per step: how long the sample lasts, in sixteenths. 0 = as the pad is set */
+const pattern = (k, s, h, b, p) => ({kick:row(k), snare:row(s), hat:row(h), bass:sparse(b), pads:sparse(p), padNote:sparse({}), padLen:noLen()});
 /* bass sounds. root = the MIDI note a recording plays at normal speed; ring = how long it lasts compared with the classic.
    Saved by position, so add new ones at the end. */
 const BASSES = [
@@ -785,7 +786,8 @@ function save(){
       for (const id of ['kick','snare','hat','bass','pads']) if (!Array.isArray(t[id]) || t[id].length !== 16) return null;
       return {kick:t.kick.map(Boolean), snare:t.snare.map(Boolean), hat:t.hat.map(Boolean),
         bass:t.bass.map(v => int(v, 0, 15, -1)), pads:t.pads.map(v => int(v, 0, 3, -1)),
-        padNote:Array.isArray(t.padNote) && t.padNote.length === 16 ? t.padNote.map(v => int(v, 0, 15, -1)) : sparse({})};
+        padNote:Array.isArray(t.padNote) && t.padNote.length === 16 ? t.padNote.map(v => int(v, 0, 15, -1)) : sparse({}),
+        padLen:Array.isArray(t.padLen) && t.padLen.length === 16 ? t.padLen.map(v => ([1, 2, 4, 8, 16, 32, 64].includes(v) ? v : 0)) : noLen()};
     };
     if (Array.isArray(s.beats)) state.beats = s.beats.slice(0, 8).map(b => {
       const c = b && clean(b.p), d = b && b.snd;
@@ -1152,9 +1154,10 @@ function padSemis(p, deg, bass){
 const FITS = [1, 2, 4, 8, 16, 32, 64];
 const fitSecs = steps => steps * 15 / state.bpm;
 const fitName = steps => steps === 1 ? '¼ beat' : steps === 2 ? '½ beat' : steps === 4 ? '1 beat' : (steps / 4) + ' beats';
-function padStretch(p){
-  if (!p.fit || !p.data) return 1;
-  return Math.max(0.4, Math.min(2.5, fitSecs(p.fit) / (p.data.length / p.sr)));
+function padStretch(p, len){
+  const f = len || p.fit;
+  if (!f || !p.data) return 1;
+  return Math.max(0.4, Math.min(2.5, fitSecs(f) / (p.data.length / p.sr)));
 }
 /* the lengths this sound can reach without being squeezed or pulled to more than double or less than half */
 function fitChoices(p){
@@ -1179,8 +1182,8 @@ function shiftWork(data, sr, ratio, stretch){
   });
 }
 /* the pad's sound moved by this many semitones, or null while it is still being made */
-function shifted(p, semis){
-  const semi = Math.round(semis * 20) / 20, st = Math.round(padStretch(p) * 200) / 200;
+function shifted(p, semis, len){
+  const semi = Math.round(semis * 20) / 20, st = Math.round(padStretch(p, len) * 200) / 200;
   if (Math.abs(semi) < 0.05 && st === 1) return p.buf;
   if (!ac || !p.data || Math.abs(semi) > 24) return null;
   const key = semi + '@' + st;
@@ -1199,8 +1202,8 @@ function shifted(p, semis){
   return null;
 }
 /* start the shifted sound if it is ready, otherwise fall back to changing speed for now */
-function padSource(p, semis){
-  const s = ac.createBufferSource(), ready = shifted(p, semis);
+function padSource(p, semis, len){
+  const s = ac.createBufferSource(), ready = shifted(p, semis, len);
   s.buffer = ready || p.buf;
   if (!ready) s.playbackRate.value = Math.pow(2, semis / 12);
   return s;
@@ -1210,9 +1213,9 @@ function stopPad(i){
   if (p.voice && ac){ try { p.voice.g.gain.setTargetAtTime(0, ac.currentTime, 0.008); p.voice.s.stop(ac.currentTime + 0.05); } catch (e) {} }
   p.voice = null; if (p.sounding){ p.sounding = false; paintPads(); }
 }
-function playPad(i, t, deg, bass, bus){
+function playPad(i, t, deg, bass, bus, len){
   const p = pads[i]; if (!p.buf) return;
-  const s = padSource(p, padSemis(p, deg, bass)), g = ac.createGain();
+  const s = padSource(p, padSemis(p, deg, bass), len), g = ac.createGain();
   g.gain.value = 0.9 * p.level;
   s.connect(g); g.connect(bus || master);
   /* a pad plays one voice: hitting it again cuts the sound still ringing and starts over */
@@ -1232,7 +1235,10 @@ function warm(){
     if (!p.data) return;
     shifted(p, padSemis0(p));
     if (p.follow) for (let d = 0; d < n; d++) shifted(p, padSemis(p, -1, d));
-    for (const pat of state.patterns) pat.pads.forEach((v, s) => { if (v === i && pat.padNote[s] >= 0) shifted(p, padSemis(p, pat.padNote[s], -1)); });
+    for (const pat of state.patterns) pat.pads.forEach((v, s) => {
+      const len = pat.padLen[s];
+      if (v === i && (pat.padNote[s] >= 0 || len)) shifted(p, padSemis(p, pat.padNote[s], -1), len);
+    });
     if (state.src === 'pad' && state.pad === i && !state.glide) for (let d = 0; d < leadCount(); d++) shifted(p, 12 * Math.log2(leadPadRate(leadAt(d))));
   });
 }
@@ -1348,7 +1354,7 @@ function tick(){
     if (T.snare[i]) drum('snare', t);
     if (T.hat[i]) drum('hat', t);
     if (T.bass[i] >= 0) bassNote(t, mtof(midiFor(T.bass[i], bassOct(), state.scale)), len * 1.6);
-    if (T.pads[i] >= 0) playPad(T.pads[i], t, T.padNote[i], bassAt(T, i), backing);
+    if (T.pads[i] >= 0) playPad(T.pads[i], t, T.padNote[i], bassAt(T, i), backing, T.padLen[i]);
     queue.push({i, t, bar:barNo});
     if (state.ticks && wordsOn()){ const f = wordBar(barNo); if (f) f.marks.forEach(m => { if (m.at === i) tickSound(t, m.hard); }); }
     nextTime += len; step = (step + 1) % 16;
@@ -1542,6 +1548,11 @@ function paintBench(){
   for (const v of VIEWS) $('view-' + v).hidden = v !== view;
   const a = $('act');
   a.hidden = view === 'sound';
+  /* a selected sample step gets its own length button, in the place of Beats */
+  const stepLen = view === 'steps' && state.sel === 'pads' && edit >= 0 && state.tracks.pads[edit] >= 0;
+  $('len').hidden = !stepLen; $('genre').hidden = stepLen;
+  if (stepLen){ const f = state.tracks.padLen[edit]; $('len').textContent = f ? fitName(f) : 'Length';
+    $('len').setAttribute('aria-label', 'Length of step ' + (edit + 1) + ': ' + (f ? fitName(f) : 'same as the pad') + '. Tap to change.'); }
   if (view === 'steps') { a.textContent = edit >= 0 ? 'Remove' : 'Clear';
     a.setAttribute('aria-label', edit >= 0 ? 'Remove step ' + (edit + 1) : 'Clear ' + TRACKS.find(t => t.id === state.sel).name.toLowerCase()); }
   else if (view === 'chain') a.textContent = copyArmed ? 'Cancel copy' : 'Copy pattern ' + (state.pat + 1);
@@ -1618,7 +1629,9 @@ function paintSeq(){
     else if (on && tr.id === 'pads'){
       const deg = state.tracks.padNote[i];
       label = PAD_IDS[v];
-      if (deg >= 0 && pads[v].pitch != null){ label += '\n' + noteName(midiFor(deg, state.backOct, state.scale), state.scale); two = true; }
+      const len = state.tracks.padLen[i];
+      if (len){ label += '\n' + ({1:'¼', 2:'½'}[len] || len / 4) + ' bt'; two = true; }
+      else if (deg >= 0 && pads[v].pitch != null){ label += '\n' + noteName(midiFor(deg, state.backOct, state.scale), state.scale); two = true; }
     }
     el.classList.toggle('on', on); el.classList.toggle('two', two); el.classList.toggle('edit', i === edit);
     el.textContent = label;
@@ -1670,7 +1683,7 @@ function drawPads(){ pads.forEach((p, i) => drawWave(padEls[i].cv, p.data)); }
 function auditionStep(i){
   const T = state.tracks;
   if (state.sel === 'bass') trackSound('bass', T.bass[i]);
-  else { audio(); playPad(T.pads[i], ac.currentTime + 0.01, T.padNote[i]); }
+  else { audio(); playPad(T.pads[i], ac.currentTime + 0.01, T.padNote[i], undefined, undefined, T.padLen[i]); }
 }
 /* bass and pad steps: first tap places or selects a step, the strip then sets its note, a second tap removes it */
 function tapStep(i){
@@ -1686,7 +1699,7 @@ function tapStep(i){
       if (!playing) auditionStep(i);
     } else {
       if (id === 'pads' && !pads[state.pad].data){ say('Pad ' + PAD_IDS[state.pad] + ' is empty. Tap Record or Load file to fill it.'); return; }
-      if (id === 'bass') d[i] = state.idx; else { d[i] = state.pad; T.padNote[i] = -1; }
+      if (id === 'bass') d[i] = state.idx; else { d[i] = state.pad; T.padNote[i] = -1; T.padLen[i] = 0; }
       edit = i;
       if (!playing) auditionStep(i);
     }
@@ -1759,8 +1772,8 @@ document.querySelectorAll('#views button').forEach(b => b.addEventListener('clic
 $('act').addEventListener('click', () => {
   if (view === 'steps'){
     mark();
-    if (edit >= 0){ const T = state.tracks; T[state.sel][edit] = -1; if (state.sel === 'pads') T.padNote[edit] = -1; edit = -1; save(); }
-    else { const id = state.sel; state.tracks[id] = id === 'bass' || id === 'pads' ? sparse({}) : row([]); if (id === 'pads') state.tracks.padNote = sparse({}); save(); }
+    if (edit >= 0){ const T = state.tracks; T[state.sel][edit] = -1; if (state.sel === 'pads'){ T.padNote[edit] = -1; T.padLen[edit] = 0; } edit = -1; save(); }
+    else { const id = state.sel; state.tracks[id] = id === 'bass' || id === 'pads' ? sparse({}) : row([]); if (id === 'pads'){ state.tracks.padNote = sparse({}); state.tracks.padLen = noLen(); } save(); }
     paintSeq();
   } else if (view === 'chain'){ copyArmed = !copyArmed; paintBar(); paintBench(); paintStatus(); }
 });
@@ -1775,6 +1788,18 @@ $('drop').addEventListener('click', () => openSheet('bass'));
 $('scale').addEventListener('click', () => openSheet('key'));
 $('tone').addEventListener('click', () => openSheet('tone'));
 $('genre').addEventListener('click', () => openSheet('genre'));
+/* length of one sample step: same as the pad, then each length this sound can reach */
+$('len').addEventListener('click', () => {
+  const T = state.tracks, i = edit, p = pads[T.pads[i]];
+  if (i < 0 || !p || !p.data) return;
+  const opts = [0, ...fitChoices(p)];
+  if (opts.length < 2){ say('This sound is too ' + (p.data.length / p.sr < 0.3 ? 'short' : 'long') + ' to stretch to the beat at this speed'); return; }
+  mark('len' + state.pat + i);
+  T.padLen[i] = opts[(Math.max(0, opts.indexOf(T.padLen[i])) + 1) % opts.length];
+  buzz(6); paintSeq(); save();
+  say(T.padLen[i] ? 'Only step ' + (i + 1) + ' lasts ' + fitName(T.padLen[i]) + '. The other steps stay as they are.' : 'Step ' + (i + 1) + ' plays the way the pad is set.');
+  if (!playing) setTimeout(() => { if (!playing && state.tracks === T && edit === i) auditionStep(i); }, 300);
+});
 $('glide').addEventListener('click', () => { state.glide = !state.glide; if (ac && gate) gateOff(); paintTuning(); save(); });
 $('swing').addEventListener('click', () => {
   state.swing = SWINGS[(SWINGS.findIndex(w => w.v === state.swing) + 1) % SWINGS.length].v; buzz(8); paintTuning(); save();
@@ -1818,6 +1843,7 @@ const GUIDE = [
   ['Make hip-hop or rap beats', 'On the Sound tab choose the Boom bap drum kit, set Speed to about 92, the Key mood to Dark and Bounce to Medium. Then tap squares on the Steps tab: a kick on 1 and 11, a snare on 5 and 13, and hats on every other square is a good start.'],
   ['Find hip-hop sounds', 'On the Sound tab tap Synth sound, then the Hip-hop tab. For the classic whistling G-funk lead choose G-funk whine, hold the slider and drag up and down. For bass, choose 808 boom or Upright bass and tap Octave minus once or twice.'],
   ['Sound credits', 'Rhodes keys: jRhodes3d by J. Learman, licensed CC BY. Upright bass: D. Smolken, public domain (CC0). Other recorded sounds: Sonic Pi and WaveEdit, public domain (CC0).'],
+  ['Make one hit longer', 'On the Steps tab pick Samples and tap a step to select it. Tap Length, next to Undo, until it shows the beats you want. Only that step changes, so one pad can play short in one spot and stretched in another. A later hit on the same pad cuts it off.'],
   ['Use a loop', 'Tap Load file and pick a loop. Pads hold up to 12 seconds. Tap "Fit beat" to make it last a whole number of beats, then on the Steps tab put it on the first square of Samples. While a long sound plays, the button in the corner of its pad says Stop.'],
   ['Make my sound fit the beat', 'Tap "Fit beat" in the corner of a pad. The sound is stretched or squeezed to last an exact number of beats, without changing how high or low it is, and it keeps fitting if you change Speed. Tap again for a longer fit, and once more to go back to its own length. Big stretches can sound a little rough.'],
   ['Put my sound in the beat', 'On the Steps tab pick Samples. Tap the pad you want below, then tap a square. Use the slider if you want that hit on a different note.'],
@@ -1868,7 +1894,7 @@ let genreTab = 0, beatPat = 0, beatFeel = false, beatOn = -1;
 const emptyPattern = p => !p.kick.some(Boolean) && !p.snare.some(Boolean) && !p.hat.some(Boolean) && p.bass.every(v => v < 0) && p.pads.every(v => v < 0);
 /* steps you made yourself are only replaced on a second tap. Ready-made and saved beats can be swapped freely. */
 const drumsOf = p => JSON.stringify([p.kick, p.snare, p.hat, p.bass]);
-const whole = p => JSON.stringify([p.kick, p.snare, p.hat, p.bass, p.pads, p.padNote]);
+const whole = p => JSON.stringify([p.kick, p.snare, p.hat, p.bass, p.pads, p.padNote, p.padLen]);
 const seenBeats = new Set();
 let armed = '';
 function ownSteps(i){
@@ -2334,7 +2360,7 @@ let lyrPat = 0;
 function suggestion(){
   const m = suggest(), b = BEATS[m.beat];
   return {name:m.name, beat:b.name,
-    p:{kick:row(b.k), snare:row(b.s), hat:row(b.h), bass:sparse(b.b), pads:sparse({}), padNote:sparse({})},
+    p:{kick:row(b.k), snare:row(b.s), hat:row(b.h), bass:sparse(b.b), pads:sparse({}), padNote:sparse({}), padLen:noLen()},
     snd:Object.assign(soundNow(), {bpm:m.bpm, swing:SWINGS[b.swing].v, scale:m.scale, tone:m.tone})};
 }
 function useSuggestion(){
@@ -2428,7 +2454,7 @@ function makeSong(){
   used.forEach(i => {
     const P = state.patterns[i];
     if (!remake && !emptyPattern(P)){ kept.push(i + 1); return; }
-    Object.assign(P, {pads:sparse({}), padNote:sparse({})}, remake ? {} : {pads:P.pads, padNote:P.padNote}, partBeat(parts.find(n => partPats[n] === i), b)); seenBeats.add(drumsOf(P));
+    Object.assign(P, {pads:sparse({}), padNote:sparse({}), padLen:noLen()}, remake ? {} : {pads:P.pads, padNote:P.padNote, padLen:P.padLen}, partBeat(parts.find(n => partPats[n] === i), b)); seenBeats.add(drumsOf(P));
   });
   state.chain = bars.map(x => partPats[partOf(x)]); state.chainOn = true; chainPos = -1; state.pat = state.chain[0]; edit = -1;
   /* the mood sets speed, key and sound only when none of your own patterns are in the song */
