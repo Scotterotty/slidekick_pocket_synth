@@ -201,6 +201,9 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .cc.now{background:var(--lead); border-color:var(--lead); color:var(--ink)}
 .cc.add{background:transparent; border-style:dashed; box-shadow:none; color:var(--mute); font-family:var(--font-mono); font-weight:500; font-size:12px}
 .chain-cap{margin:0; font-size:11.5px; color:var(--mute)}
+.chain-view.full .chain-cap{display:none}
+.chain-view.full .chain:not(.long){grid-auto-rows:32px; gap:4px 6px}
+@media (max-height:640px){ .chain-view.full .chain:not(.long){grid-auto-rows:24px} .chain-view.full .chain.long{grid-auto-rows:11px; font-size:9px} .chain.long button{line-height:1} }
 .sound{display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); grid-template-rows:1fr 1fr; gap:6px}
 .chip{min-width:0; border-radius:var(--r); padding:0 8px; display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:3px; text-align:left}
 .chip b{font-size:12.5px; font-weight:600; white-space:nowrap; line-height:1.1}
@@ -1517,6 +1520,8 @@ function paintBar(){
 }
 function paintChain(){
   $('chain').classList.toggle('long', state.chain.length > 16);
+  /* a second row needs the caption's space, or the buttons spill onto the pads */
+  $('view-chain').classList.toggle('full', state.chain.length > 7);   /* the + takes a square too */
   const c = $('chain'); c.textContent = '';
   state.chain.forEach((p, i) => {
     const b = document.createElement('button');
