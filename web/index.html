@@ -1379,6 +1379,7 @@ function stop(){
   if (!playing) return;
   playing = false; clearInterval(timer); queue = [];
   stopVocal(); if (take) stopTake();
+  voiceOn = false;   /* plain Play is always just your patterns, so you can sing over them */
   shownBar = -1; paintWords(-1, -1);
   if (shown >= 0) stepEls[shown].classList.remove('now');
   shown = -1; chainPos = -1; paintBar(); paintChain();
@@ -1835,7 +1836,7 @@ const GUIDE = [
   ['Put lyrics on the beat', 'On the Song tab tap Lyrics. End each bar with / or a new line, put - on its own for a short pause, and tap Intro, Verse, Chorus or Bridge to name a part. A part with nothing under it, like an [Intro] or [Bridge], plays 4 bars of music. If you already wrote that part, it repeats those words. Pick a mood. Use now puts a matching beat in the pattern you pick. Save for later keeps it in Beats, My beats. Practice lights up your words in time. It guesses syllables, so change a line if the timing feels off.'],
   ['Turn lyrics into a song', 'Name your parts in Lyrics, then tap Make my song. The first part gets pattern 1, the next pattern 2, and so on. Choose a pattern for each part, and whether to keep your steps or make new beats. The Song plays them in the order your words are written.'],
   ['Keep a beat for later', 'Tap Beats, then My beats. Save pattern keeps your steps with their speed, key and sounds. Tap a saved beat to load it. Replacing steps you made yourself takes a second tap, and the undo arrow brings them back.'],
-  ['Sing over your loop', 'On the Song tab tap Vocals & save. Wear headphones, pick a length and tap Record vocals. After the count of four, sing. If your voice sounds late, tap Earlier.'],
+  ['Sing over your loop', 'On the Song tab tap Vocals & save. Wear headphones, pick a length and tap Record vocals. After the count of four, sing. If your voice sounds late, tap Earlier. To listen back, tap Hear my take. The normal Play button leaves your voice out.'],
   ['Save your song', 'In Vocals & save tap Save song file. The song plays once and is saved with your voice and anything you play live on the slider or pads. In the app it goes to your Downloads folder.'],
   ['Use a ready-made beat', 'Tap Beats. Pick which pattern to fill, then tap a beat and it starts playing. Do the same for other patterns. The undo arrow brings back what was there.'],
   ['Start a song in a style', 'Tap Beats, then By genre, choose what you are making, try the suggested drums, bass and slider sound, then tap Use these. Choose Add one under Starter beat for a ready-made beat.'],
@@ -2143,7 +2144,7 @@ function buildKey(){
 /* ---------- vocals and saving the song ----------
    One vocal take, sung over the loop and replayed in step with it. "Save song file" plays the loop once and
    records exactly what comes out, including anything played live, into a WAV file. */
-let tap = null, take = null, vocal = null, vocalBuf = null, vocalSrc = null, barNo = -1, lengthPick = 1, voiceOn = true, delArmed = false, savedName = '';
+let tap = null, take = null, vocal = null, vocalBuf = null, vocalSrc = null, barNo = -1, lengthPick = 1, voiceOn = false, mixVoice = true,   /* voiceOn: only while you're listening back. mixVoice: goes into the saved file */ delArmed = false, savedName = '';
 const BLOCK = 4096;
 const inSong = () => state.chainOn && state.chain.length > 0;
 /* how many bars a take lasts: whole trips through the song, or 4, 8 or 16 bars of one pattern */
@@ -2159,7 +2160,7 @@ function saveVocal(){
   padStore.put('vocal', vocal && {pcm:toPcm(vocal.data), sr:vocal.sr, bars:vocal.bars, bpm:vocal.bpm, offset:vocal.offset, vol:vocal.vol}).catch(() => say('Couldn\'t keep the vocal on this phone. It stays until you close the app.', 5000));
 }
 function playVocal(t){
-  if (!vocal || !voiceOn || (take && take.kind === 'vocal') || state.bpm !== vocal.bpm || barNo % vocal.bars) return;
+  if (!vocal || !(take ? take.kind === 'save' && mixVoice : voiceOn) || state.bpm !== vocal.bpm || barNo % vocal.bars) return;
   if (!vocalBuf){ vocalBuf = ac.createBuffer(1, vocal.data.length, vocal.sr); vocalBuf.getChannelData(0).set(vocal.data); }
   if (vocalSrc){ try { vocalSrc.stop(t); } catch (e) {} }
   const src = ac.createBufferSource(), g = ac.createGain(), off = vocal.offset / 1000;
@@ -2206,13 +2207,12 @@ let arming = false;
 async function beginTake(kind){
   if (take || recorder || arming) return;
   audio(); stop(); stopPreview();
-  const picked = lengths()[Math.min(lengthPick, lengths().length - 1)][1], bars = kind === 'save' && vocal && voiceOn ? vocal.bars : picked;
+  const picked = lengths()[Math.min(lengthPick, lengths().length - 1)][1], bars = kind === 'save' && vocal && mixVoice ? vocal.bars : picked;
   let stream = null;
   if (kind === 'vocal'){
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ micOff(); return; }
     try { stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}}); }
     catch (e) { micOff(); return; }
-    voiceOn = true;
   }
   closeSheet();
   arming = true; const threaded = await loadTapper(); arming = false;
@@ -2251,7 +2251,7 @@ function stopTake(){
     if (!heard){ say('Stopped before the first beat. Nothing recorded.'); paintStatus(); return; }
     const late = Math.min(0.25, (ac.outputLatency || ac.baseLatency || 0.04) + 0.05);   /* a first guess at the phone's delay */
     setVocal({data:mine.data, sr:mine.sr, bars:mine.bars, bpm:mine.bpm, offset:-Math.round(late * 100) * 10, vol:1});
-    saveVocal(); say('Got it. Press play to hear it with the beat.', 3600);
+    saveVocal(); say('Got it. Tap Hear my take to listen. Play on its own leaves your voice out.', 5000);
     setTimeout(() => { if (!playing && !take) openSheet('studio'); }, 50);
   } else if (!mine.done){ say('Stopped. No file was saved.'); }
   else writeSong(mine);
@@ -2306,8 +2306,8 @@ function buildStudio(){
   body.appendChild(make('p', 'gsum', 'Wear headphones, or the mic picks up the beat. You get a count of four.'));
   if (vocal){
     if (state.bpm !== vocal.bpm) set('', [['Set speed back to ' + vocal.bpm + ' to hear your voice', 'voc-bpm', false, () => { stop(); state.bpm = vocal.bpm; paintTuning(); save(); buildStudio(); }]]);
-    set('', [[voiceOn ? 'Voice on' : 'Voice off', 'voc-on', voiceOn, () => { voiceOn = !voiceOn; if (!voiceOn) stopVocal(); buildStudio(); }],
-      ['Play', 'voc-play', false, () => { voiceOn = true; stop(); start(); buildStudio(); }],
+    set('', [['Hear my take', 'voc-play', false, () => { stop(); voiceOn = true; start(); buildStudio(); }],
+      [mixVoice ? 'In saved file' : 'Not in file', 'voc-on', mixVoice, () => { mixVoice = !mixVoice; buildStudio(); }],
       [delArmed ? 'Tap again' : 'Delete', 'voc-del', delArmed, () => { if (!delArmed){ delArmed = true; } else { delArmed = false; stopVocal(); setVocal(null); saveVocal(); } buildStudio(); }]]);
     const change = (key, by, lo, hi) => { vocal[key] = Math.round(Math.max(lo, Math.min(hi, vocal[key] + by)) * 100) / 100; saveVocal(); buildStudio(); };
     body.appendChild(make('span', 'lbl', 'Voice volume ' + Math.round(vocal.vol * 100) + '%'));
@@ -2316,7 +2316,7 @@ function buildStudio(){
     set('two', [['← Earlier', 'off-early', false, () => change('offset', -20, -500, 500)], ['Later →', 'off-late', false, () => change('offset', 20, -500, 500)]]);
   }
   big('Save song file', 'song-save', () => beginTake('save'));
-  if (vocal && voiceOn) body.appendChild(make('p', 'gsum', 'Saves ' + vocal.bars + ' bars, the length of your voice take.'));
+  if (vocal && mixVoice) body.appendChild(make('p', 'gsum', 'Saves ' + vocal.bars + ' bars, the length of your voice take.'));
   if (savedName && window.SlidekickFiles) set('', [['Share the last saved song', 'song-share', false, () => SlidekickFiles.share()]]);
 }
 /* ---------- lyrics: words on the beat ---------- */
