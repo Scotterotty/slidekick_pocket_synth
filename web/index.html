@@ -2376,10 +2376,15 @@ function buildLyrics(){
 const partOf = b => { const n = (b.part || '').replace(/\s*\d+$/, '').trim() || 'Verse'; return n[0].toUpperCase() + n.slice(1).toLowerCase(); };
 const songParts = () => [...new Set(lyricBars.map(partOf))];
 let partPats = {}, remake = false;
+/* parts have to be told apart by ear, so each gets its own drum feel and bass line (b is the mood's beat, used for verses) */
 function partBeat(part, b){
-  if (/chorus|hook/i.test(part)) return {kick:row([...new Set([...b.k, 10])]), snare:row(b.s), hat:row([...Array(16).keys()]), bass:sparse(b.b)};
-  if (/bridge|intro|outro/i.test(part)) return {kick:row([0, 8]), snare:row([12]), hat:row([0, 4, 8, 12]), bass:sparse({0:0, 8:3})};
-  return {kick:row(b.k), snare:row(b.s), hat:row(b.h), bass:sparse(b.b)};
+  const make = (k, s, h, bass) => ({kick:row(k), snare:row(s), hat:row(h), bass:sparse(bass)});
+  if (/pre.?chorus/i.test(part)) return make([0, 4, 8, 12], [4, 12, 14, 15], [0, 2, 4, 6, 8, 10, 12, 14], {0:1, 4:2, 8:3, 12:4});   /* climbing */
+  if (/chorus|hook/i.test(part)) return make([0, 4, 8, 10, 12], [4, 12], [...Array(16).keys()], {0:3, 3:3, 6:4, 8:5, 11:4, 14:3});   /* big: kick on every beat, fast hats, higher bass */
+  if (/bridge/i.test(part)) return make([0, 3], [8], [2, 6, 10, 14], {0:5, 8:2});   /* half time, off-beat hats */
+  if (/intro/i.test(part)) return make([0], [], [0, 4, 8, 12], {0:0});   /* no snare yet */
+  if (/outro/i.test(part)) return make([0, 8], [12], [0, 8], {0:4, 8:2, 12:0});   /* winding down */
+  return make(b.k, b.s, b.h, b.b);
 }
 function makeSong(){
   const parts = songParts(), bars = lyricBars.slice(0, 64);
