@@ -652,7 +652,7 @@ function flowBars(text, quiet){
     if (p.lines.length) known[key] = p.lines;
     const own = p.lines.length ? p.lines : (key && known[key]) || [];
     own.forEach(l => lines.push({text:l, part:p.name}));
-    if (!own.length && /^(intro|outro)\b/i.test(key)) for (let b = 0; b < (quiet || 4); b++) lines.push({text:'', part:p.name});   /* music with no words */
+    if (!own.length && key) for (let b = 0; b < (quiet || 4); b++) lines.push({text:'', part:p.name});   /* music with no words */
   });
   const out = [];
   lines.forEach((l, i) => {
@@ -1799,7 +1799,7 @@ const GUIDE = [
   ['Play notes', 'Touch the tall slider on the right and slide up and down. Every spot is a note that fits the music. The Hold button keeps the last note ringing, and Stay on keeps it going until you tap Hold again.'],
   ['Go higher or lower', 'Use Octave − and + under the sample pads. An octave is one full set of notes, so + plays the same notes higher and − plays them lower. The slider relabels, and the bass line moves with you.'],
   ['Make a beat', 'Press the play button. On the Steps tab pick Kick, Snare or Hat, then tap the 16 squares to switch hits on and off. They play left to right, top row first.'],
-  ['Put lyrics on the beat', 'On the Song tab tap Lyrics. End each bar with / or a new line, put - on its own for a short pause, and tap Intro, Verse, Chorus or Bridge to name a part. An [Intro] with no words plays 4 bars of music. A [Chorus] with nothing under it repeats your chorus. Pick a mood. Use now puts a matching beat in the pattern you pick. Save for later keeps it in Beats, My beats. Practice lights up your words in time. It guesses syllables, so change a line if the timing feels off.'],
+  ['Put lyrics on the beat', 'On the Song tab tap Lyrics. End each bar with / or a new line, put - on its own for a short pause, and tap Intro, Verse, Chorus or Bridge to name a part. A part with nothing under it, like an [Intro] or [Bridge], plays 4 bars of music. If you already wrote that part, it repeats those words. Pick a mood. Use now puts a matching beat in the pattern you pick. Save for later keeps it in Beats, My beats. Practice lights up your words in time. It guesses syllables, so change a line if the timing feels off.'],
   ['Turn lyrics into a song', 'Name your parts in Lyrics, then tap Make my song. The first part gets pattern 1, the next pattern 2, and so on. Choose a pattern for each part, and whether to keep your steps or make new beats. The Song plays them in the order your words are written.'],
   ['Keep a beat for later', 'Tap Beats, then My beats. Save pattern keeps your steps with their speed, key and sounds. Tap a saved beat to load it. Replacing steps you made yourself takes a second tap, and the undo arrow brings them back.'],
   ['Sing over your loop', 'On the Song tab tap Vocals & save. Wear headphones, pick a length and tap Record vocals. After the count of four, sing. If your voice sounds late, tap Earlier.'],
@@ -2417,8 +2417,8 @@ function buildSong(){
   [['Keep my steps', false], ['Make new beats', true]].forEach(([name, v]) => { const b = button('cap', name, v ? 'song-new' : 'song-keep', () => { remake = v; armed = ''; buildSong(); });
     b.setAttribute('aria-selected', remake === v); mode.appendChild(b); });
   body.appendChild(mode);
-  if (/\[\s*(intro|outro)/i.test(state.lyrics) && lyricBars.some(b => !b.words.length)){
-    const line = make('div', 'partrow'); line.appendChild(make('span', '', 'Intro bars'));
+  if (lyricBars.some(b => !b.words.length && b.part)){
+    const line = make('div', 'partrow'); line.appendChild(make('span', '', 'No words'));
     const set = make('div', 'tonetabs four'); set.setAttribute('role', 'group'); set.setAttribute('aria-label', 'Bars of music with no words');
     [1, 2, 4, 8].forEach(n => { const b = button('cap', n, 'quiet-' + n, () => { state.quiet = n; lyricBars = flowBars(state.lyrics, state.quiet); save(); buildSong(); }); b.setAttribute('aria-selected', state.quiet === n); set.appendChild(b); });
     line.appendChild(set); body.appendChild(line);
