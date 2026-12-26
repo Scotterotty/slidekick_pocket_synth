@@ -113,11 +113,29 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .tonetabs.six button{padding:0; font-size:13px}
 .strip-notes.many .sn{min-height:0; font-size:11px}
 .strip-notes.many .sn em{display:none}
+.studio-row{flex:none; display:grid; grid-template-columns:1fr 1.4fr; gap:6px}
+.karaoke{position:absolute; inset:0; z-index:4; display:flex; flex-direction:column; justify-content:center; gap:14px; padding:14px; border-radius:16px; background:#1b1526; text-align:center}
+.kar-head{display:flex; align-items:center; justify-content:space-between; gap:10px}
+.kar-head button{height:32px; padding:0 12px; border-radius:9px; font-size:12px; font-weight:700}
+.kar-line{margin:0; font-family:var(--font-display); font-size:clamp(19px,6.4vw,28px); line-height:1.35; font-weight:700}
+.kar-line span{color:var(--mute)}
+.kar-line span.sung{color:var(--text)}
+.kar-line span.now{color:var(--lead)}
+.kar-grid{display:grid; grid-template-columns:repeat(16,minmax(0,1fr)); gap:3px; height:30px}
+.kar-grid i{display:flex; align-items:center; justify-content:center; border-radius:4px; background:rgba(255,255,255,.07)}
+.kar-grid i:nth-child(4n+1){background:rgba(255,255,255,.14)}
+.kar-grid i.syl::after{content:""; width:5px; height:5px; border-radius:50%; background:var(--text)}
+.kar-grid i.syl.hard::after{width:9px; height:9px}
+.kar-grid i.now{background:var(--lead)}
+.kar-grid i.now.syl::after{background:#1b1526}
+.kar-next{margin:0; font-size:14px; color:var(--mute)}
+.words{flex:1; min-height:64px; width:100%; box-sizing:border-box; resize:none; padding:8px 10px; border-radius:10px; border:1px solid rgba(255,255,255,.18); background:rgba(0,0,0,.28); color:var(--text); font:inherit; font-size:14px; line-height:1.45}
 .studio{flex:none; height:34px; border-radius:10px; font-weight:700; font-size:13px; color:var(--lead); border-color:var(--lead)}
 .bigbtn{flex:none; height:48px; border-radius:12px; font-weight:700; font-size:15px; color:var(--ink); background:var(--lead); border-color:var(--lead)}
 @media (max-height:640px){
   .chain-cap{display:none}
   #sheet-body.studio-body{gap:5px}
+  .words{min-height:56px; font-size:12.5px}
   .studio-body .bigbtn{height:34px; font-size:13px}
   .studio-body .tonetabs button{height:30px; min-height:0}
   .studio-body .gsum{font-size:11px; margin:0}
@@ -325,7 +343,7 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
     <div class="panel chain-view" id="view-chain" hidden>
       <div class="chain" id="chain" aria-label="Chain of patterns"></div>
       <p class="chain-cap">One bar each, then repeats. Turn on Song up top.</p>
-      <button id="studio" class="studio cap" aria-haspopup="dialog">Vocals &amp; save song</button>
+      <div class="studio-row"><button id="lyrics" class="studio cap" aria-haspopup="dialog">Lyrics</button><button id="studio" class="studio cap" aria-haspopup="dialog">Vocals &amp; save</button></div>
     </div>
     <div class="panel sound" id="view-sound" hidden>
       <div class="chip cap"><span class="lbl">Speed</span>
@@ -368,6 +386,13 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
         <div class="strip-line" id="strip-line"></div>
       </div>
     </div>
+  </section>
+
+  <section class="karaoke" id="karaoke" aria-label="Your words" hidden>
+    <div class="kar-head"><span class="lbl" id="kar-pos"></span><button id="kar-hide" class="cap">Hide words</button></div>
+    <p class="kar-line" id="kar-line"></p>
+    <div class="kar-grid" id="kar-grid" aria-hidden="true"></div>
+    <p class="kar-next" id="kar-next"></p>
   </section>
 
   <section class="sheet" id="sheet" role="dialog" aria-labelledby="sheet-title" hidden>
@@ -543,6 +568,69 @@ function soundLevel(x, sr){
   const rms = Math.sqrt(top / Math.max(1, n));
   return rms > 0 ? Math.max(0.6, Math.min(2.4, 0.2 / rms)) : 1;
 }
+/* lyrics to rhythm: count syllables, guess the stressed ones, and lay one line across one bar of 16 steps
+   (two bars for a long line). A guess to start from, not a performance. */
+const SYL_FIX = {barrio:3, menifee:3, every:2, everybody:4, family:3, fire:1, our:1, hour:1, people:2, being:2, going:2, doing:2, seeing:2, really:2, real:1, quiet:2, poem:2, poet:2, idea:3, create:2, rhythm:2, somebody:3, someone:2, something:2, sometimes:2, homegirl:2, lovely:2, lonely:2, maybe:2, being:2, business:2, evening:2, different:3, favorite:3};
+const LIGHT_WORDS = new Set('a an the and or but of to in on at for from with by as is am are was be been if then than that this these those i you he she it we they me him her us them my your his its our their so just i\'m you\'re she\'s he\'s it\'s we\'re they\'re that\'s can will would could should do does did has have had'.split(' '));
+const SECOND_STRESS = new Set('about again ago alone along away around because before behind believe between today tonight together goodbye hello myself yourself himself herself forget except until upon enough without surprise'.split(' '));
+function syllables(word){
+  const w = word.toLowerCase().replace(/[\u2019]/g, "'").replace(/[^a-z0-9']/g, '');
+  if (!w) return 0;
+  const bare = w.replace(/'s$/, '');
+  if (SYL_FIX[bare]) return SYL_FIX[bare];
+  const groups = w.match(/[aeiouy]+/g);
+  if (!groups) return 1;
+  let n = groups.length;
+  if (/[^aeiouy]e$/.test(w) && !/[^aeiouy]le$/.test(w)) n--;          /* silent e: make */
+  else if (/[^aeiouylszxcgh]es$/.test(w)) n--;                        /* makes */
+  else if (/[^aeiouytd]ed$/.test(w)) n--;                             /* played */
+  if (/[^aeiouy']n't$/.test(w)) n++;                                  /* didn't */
+  return Math.max(1, n);
+}
+function flowLine(line){
+  const words = [], syl = [];
+  line.trim().split(/\s+/).forEach(word => {
+    if (/^(-+|\.{2,}|\u2026|\u2014)$/.test(word)){ if (syl.length) syl.push({w:-1, hard:false, rest:true}); return; }   /* a pause you asked for */
+    if (!syllables(word)) return;
+    const w = words.push(word) - 1;
+    const n = syllables(word), key = word.toLowerCase().replace(/[\u2019]/g, "'").replace(/[^a-z']/g, '');
+    const hard = LIGHT_WORDS.has(key) ? -1 : (SECOND_STRESS.has(key) && n > 1 ? 1 : 0);
+    for (let k = 0; k < n; k++) syl.push({w, hard:k === hard});
+  });
+  const n = syl.length, bars = n > 16 ? 2 : 1, total = bars * 16;
+  const span = n <= 7 ? n * 2 : Math.max(Math.min(n, total), 14 * bars);
+  let last = -1;
+  syl.forEach((s, i) => {
+    let at = Math.round(i * span / Math.max(1, n));
+    if (s.hard && at % 4 && ((at + 1) % 4 === 0 || (at - 1) % 4 === 0)) at = (at + 1) % 4 === 0 ? at + 1 : at - 1;   /* lean stresses onto the beat */
+    else if (s.hard && at % 2) at--;
+    if (n <= total) at = Math.min(Math.max(at, last + 1), total - (n - i));
+    else at = Math.min(at, total - 1);
+    s.at = last = at;
+  });
+  return {words, syl:syl.filter(x => !x.rest), bars, count:words.length ? n : 0};
+}
+/* every bar of the lyrics in order. A new line or / ends a bar. [Chorus], [Bridge] and so on name a part,
+   and a name used again with nothing under it repeats that part. */
+function flowBars(text){
+  const parts = [{name:'', lines:[]}];
+  text.split(/(\[[^\]\n]*\])/).forEach(chunk => {
+    if (/^\[[^\]\n]*\]$/.test(chunk)) parts.push({name:chunk.slice(1, -1).trim(), lines:[]});
+    else parts[parts.length - 1].lines.push(...chunk.split(/[\n\/]/).map(l => l.trim()).filter(l => flowLine(l).count));
+  });
+  const known = {}, lines = [];
+  parts.forEach(p => {
+    const key = p.name.toLowerCase();
+    if (p.lines.length) known[key] = p.lines;
+    (p.lines.length ? p.lines : (key && known[key]) || []).forEach(l => lines.push({text:l, part:p.name}));
+  });
+  const out = [];
+  lines.forEach((l, i) => {
+    const f = flowLine(l.text);
+    for (let b = 0; b < f.bars; b++) out.push({part:l.part, words:f.words, next:lines[(i + 1) % lines.length].text, marks:f.syl.filter(x => Math.floor(x.at / 16) === b).map(x => ({at:x.at % 16, w:x.w, hard:x.hard}))});
+  });
+  return out;
+}
 /*PURE-END*/
 
 const KITS = [
@@ -629,7 +717,7 @@ function bassDef(v){
   return {name:t.name, tone:t, gain};
 }
 const BASS_FIX = {"Buzz": 5.5, "Hollow": 1.6, "Soft": 6.1, "Organ": 4.4, "Bells": 8.6, "E. guitar": 6.5, "Mellow": 4.8, "Bowed": 8.7, "Voice": 6.3, "Acid": 6.2, "Bell": 10.7, "Ping": 9.9, "Piano": 20.2, "Glass hum": 22, "Harmonics": 26.0, "Voxy bass": 14.7, "Woodsy bass": 15.6, "Thick bass": 16.9, "Trance bass": 14.5, "G-funk whine": 5.6, "Rhodes keys": 7.5, "Upright bass": 8.6, "808 boom": 3.1, "Brass stab": 4.8, "Orch hit": 4.6, "Vibes": 8.9};   /* dB, measured */
-const state = {
+const state = {lyrics:'', mood:0, words:false, ticks:false, 
   bpm:104, oct:4, backOct:4, follow:true, scale:0, tone:0, bass:0, root:0, span:1, mine:[], useMine:false, myIdx:0, glide:false, latch:false, haptics:true, swing:0,
   src:'synth', sel:'kick', pad:0, idx:0, kit:1, bassDrop:1,
   pat:0, chain:[0,0,2,0,1], chainOn:false,
@@ -650,8 +738,8 @@ let chainPos = -1, copyArmed = false;
 /* remembered per browser: patterns, chain and settings, never the recordings */
 const KEY = 'slidekick-v1';
 function save(){
-  try { const {bpm,oct,backOct,follow,scale,tone,bass,root,span,mine,useMine,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns} = state;
-    localStorage.setItem(KEY, JSON.stringify({lib:2,bpm,oct,backOct,follow,scale,tone,bass,root,span,mine,useMine,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns})); } catch (e) {}
+  try { const {lyrics,mood,words,ticks,bpm,oct,backOct,follow,scale,tone,bass,root,span,mine,useMine,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns} = state;
+    localStorage.setItem(KEY, JSON.stringify({lib:2,lyrics,mood,words,ticks,bpm,oct,backOct,follow,scale,tone,bass,root,span,mine,useMine,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns})); } catch (e) {}
 }
 (function load(){
   try {
@@ -668,6 +756,7 @@ function save(){
     if (Array.isArray(s.patterns)) s.patterns.slice(0, 4).forEach((t, i) => { const c = clean(t); if (c) state.patterns[i] = c; });
     else { const c = clean(s.tracks); if (c) state.patterns[0] = c; }   /* a save from before patterns existed */
     state.pat = int(s.pat, 0, 3, 0);
+    state.lyrics = typeof s.lyrics === 'string' ? s.lyrics.slice(0, 1500) : ''; state.mood = int(s.mood, 0, 3, 0); state.words = !!s.words; state.ticks = !!s.ticks;
     if (Array.isArray(s.chain)) state.chain = s.chain.filter(v => Number.isInteger(v) && v >= 0 && v <= 3).slice(0, 16);
     state.chainOn = !!s.chainOn;
     state.bpm = int(s.bpm, 60, 180, 104); state.oct = int(s.oct, OCT_MIN, OCT_MAX, 4); state.backOct = int(s.backOct, OCT_MIN, OCT_MAX, state.oct);
@@ -1211,7 +1300,8 @@ function tick(){
     if (T.hat[i]) drum('hat', t);
     if (T.bass[i] >= 0) bassNote(t, mtof(midiFor(T.bass[i], bassOct(), state.scale)), len * 1.6);
     if (T.pads[i] >= 0) playPad(T.pads[i], t, T.padNote[i], bassAt(T, i), backing);
-    queue.push({i, t});
+    queue.push({i, t, bar:barNo});
+    if (state.ticks && wordsOn()){ const f = wordBar(barNo); if (f) f.marks.forEach(m => { if (m.at === i) tickSound(t, m.hard); }); }
     nextTime += len; step = (step + 1) % 16;
   }
 }
@@ -1219,6 +1309,7 @@ function start(wait){
   if (playing) return;
   audio(); playing = true; step = 0; chainPos = -1; barNo = -1; queue = []; nextTime = ac.currentTime + 0.06 + (wait > 0 ? wait : 0);
   timer = setInterval(tick, 25); tick(); wake();
+  shownBar = -1; paintWords(-1, -1);
   paintBar(); paintChain();
 }
 function stop(){
@@ -1226,6 +1317,7 @@ function stop(){
   if (!playing) return;
   playing = false; clearInterval(timer); queue = [];
   stopVocal(); if (take) stopTake();
+  shownBar = -1; paintWords(-1, -1);
   if (shown >= 0) stepEls[shown].classList.remove('now');
   shown = -1; chainPos = -1; paintBar(); paintChain();
 }
@@ -1240,7 +1332,8 @@ function flash(el, cls, ms){ el.classList.add(cls); setTimeout(() => el.classLis
 function frame(){
   if (playing){
     let cur = shown;
-    while (queue.length && queue[0].t <= ac.currentTime) cur = queue.shift().i;
+    while (queue.length && queue[0].t <= ac.currentTime){ const q = queue.shift(); cur = q.i; shownBar = q.bar; }
+    paintWords(shownBar, cur);
     if (cur !== shown){
       if (shown >= 0) stepEls[shown].classList.remove('now');
       shown = cur; stepEls[cur].classList.add('now');
@@ -1607,6 +1700,8 @@ function setPadSample(i, data, sr, name, from){
 
 $('play').addEventListener('click', () => { buzz(8); playing ? stop() : start(); });
 $('studio').addEventListener('click', () => openSheet('studio'));
+$('lyrics').addEventListener('click', () => openSheet('lyrics'));
+$('kar-hide').addEventListener('click', () => { state.words = false; buzz(6); save(); paintWords(-1, -1); });
 $('chain-on').addEventListener('click', () => { state.chainOn = !state.chainOn; chainPos = -1; buzz(6); paintBar(); paintChain(); save(); if (state.chainOn && state.chain.length) say('Song on: patterns play in the order on the Song tab'); else if (!state.chainOn) say('Song off: the pattern you pick keeps looping'); if (state.chainOn && !state.chain.length) say('The song is empty. Add patterns on the Song tab.'); });
 document.querySelectorAll('#views button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 $('act').addEventListener('click', () => {
@@ -1652,8 +1747,9 @@ const GUIDE = [
   ['Play notes', 'Touch the tall slider on the right and slide up and down. Every spot is a note that fits the music. The Hold button keeps the last note ringing, and Stay on keeps it going until you tap Hold again.'],
   ['Go higher or lower', 'Use Octave − and + under the sample pads. An octave is one full set of notes, so + plays the same notes higher and − plays them lower. The slider relabels, and the bass line moves with you.'],
   ['Make a beat', 'Press the play button. On the Steps tab pick Kick, Snare or Hat, then tap the 16 squares to switch hits on and off. They play left to right, top row first.'],
-  ['Sing over your loop', 'On the Song tab tap Vocals & save song. Wear headphones, pick a length and tap Record vocals. After the count of four, sing. If your voice sounds late, tap Earlier.'],
-  ['Save your song', 'In Vocals & save song tap Save song file. The song plays once and is saved with your voice and anything you play live on the slider or pads. In the app it goes to your Downloads folder.'],
+  ['Put lyrics on the beat', 'On the Song tab tap Lyrics. End each bar with / or a new line, put - on its own for a short pause, and tap Verse, Chorus or Bridge to name a part. A [Chorus] with nothing under it repeats your chorus. Pick a mood. Use this beat loads a matching beat. Practice lights up your words in time. It guesses syllables, so change a line if the timing feels off.'],
+  ['Sing over your loop', 'On the Song tab tap Vocals & save. Wear headphones, pick a length and tap Record vocals. After the count of four, sing. If your voice sounds late, tap Earlier.'],
+  ['Save your song', 'In Vocals & save tap Save song file. The song plays once and is saved with your voice and anything you play live on the slider or pads. In the app it goes to your Downloads folder.'],
   ['Use a ready-made beat', 'Tap Beats. Pick which pattern to fill, then tap a beat and it starts playing. Do the same for other patterns. The undo arrow brings back what was there.'],
   ['Start a song in a style', 'Tap Beats, then By genre, choose what you are making, try the suggested drums, bass and slider sound, then tap Use these. Choose Add one under Starter beat for a ready-made beat.'],
   ['Change the key, or pick your own notes', 'On the Sound tab tap Key. Choose the starting note and mood, or make the slider two octaves long. On the My notes tab, pick up to 12 notes from any octave and the slider holds just those. Tap one to play it.'],
@@ -1896,7 +1992,8 @@ let tap = null, take = null, vocal = null, vocalBuf = null, vocalSrc = null, bar
 const BLOCK = 4096;
 const inSong = () => state.chainOn && state.chain.length > 0;
 /* how many bars a take lasts: whole trips through the song, or 4, 8 or 16 bars of one pattern */
-const lengths = () => (inSong() ? [1, 2, 4].map(n => [n + '× song', state.chain.length * n]) : [4, 8, 16].map(n => [n + ' bars', n]));
+const lengths = () => (inSong() ? [1, 2, 4].map(n => [n + '× song', state.chain.length * n]) : [4, 8, 16].map(n => [n + ' bars', n]))
+  .concat(lyricBars.length ? [['My lyrics', Math.min(64, lyricBars.length)]] : []);
 const barSecs = () => 240 / state.bpm;
 function stopVocal(){ if (vocalSrc){ try { vocalSrc.stop(); } catch (e) {} vocalSrc = null; } }
 function setVocal(v){
@@ -1922,7 +2019,7 @@ function click(t, high){
 async function beginTake(kind){
   if (take || recorder) return;
   audio(); stop(); stopPreview();
-  const picked = lengths()[lengthPick][1], bars = kind === 'save' && vocal && voiceOn ? vocal.bars : picked;
+  const picked = lengths()[Math.min(lengthPick, lengths().length - 1)][1], bars = kind === 'save' && vocal && voiceOn ? vocal.bars : picked;
   let stream = null;
   if (kind === 'vocal'){
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ micOff(); return; }
@@ -1945,7 +2042,7 @@ async function beginTake(kind){
     const d = e.inputBuffer.getChannelData(0), at = Math.round((e.playbackTime - 2 * BLOCK / sr - mine.t0) * sr);   /* when this block was heard, from the first beat */
     for (let i = Math.max(0, -at); i < d.length && at + i < mine.data.length; i++) mine.data[at + i] = d[i];
   };
-  start(wait); paintStatus();
+  start(wait); paintStatus(); paintWords(-1, -1);
   mine.tick = setInterval(paintStatus, 200);
 }
 /* the last bar has been scheduled: let it ring out, then keep the take */
@@ -2016,7 +2113,7 @@ function buildStudio(){
   };
   const big = (name, id, click) => { const b = make('button', 'bigbtn cap', name); b.id = id; b.addEventListener('click', () => { buzz(10); click(); }); body.appendChild(b); };
   body.appendChild(make('span', 'lbl', inSong() ? 'Length: times through your song' : 'Length: pattern ' + (state.pat + 1) + ' on repeat'));
-  set('', lengths().map(([name], i) => [name, 'len-' + i, lengthPick === i, () => { lengthPick = i; buildStudio(); }]));
+  set(lengths().length > 3 ? 'four' : '', lengths().map(([name], i) => [name, 'len-' + i, lengthPick === i, () => { lengthPick = i; buildStudio(); }]));
   big(vocal ? '● Record vocals again' : '● Record vocals', 'voc-rec', () => beginTake('vocal'));
   body.appendChild(make('p', 'gsum', 'Wear headphones, or the mic picks up the beat. You get a count of four.'));
   if (vocal){
@@ -2033,6 +2130,99 @@ function buildStudio(){
   big('Save song file', 'song-save', () => beginTake('save'));
   if (vocal && voiceOn) body.appendChild(make('p', 'gsum', 'Saves ' + vocal.bars + ' bars, the length of your voice take.'));
   if (savedName && window.SlidekickFiles) set('', [['Share the last saved song', 'song-share', false, () => SlidekickFiles.share()]]);
+}
+/* ---------- lyrics: words on the beat ---------- */
+const MOOD_SETS = [
+  {name:'Warm', beat:5, bpm:90, scale:0, tone:19},
+  {name:'Hype', beat:8, bpm:100, scale:1, tone:23},
+  {name:'Chill', beat:1, bpm:86, scale:0, tone:20},
+  {name:'Dark', beat:7, bpm:88, scale:1, tone:25}
+];
+let lyricBars = flowBars(state.lyrics), shownBar = -1, wordKey = '';
+/* words show while you record your voice, and during normal play when switched on */
+const wordsOn = () => lyricBars.length > 0 && (take ? take.kind === 'vocal' : state.words);
+function wordBar(bar){
+  const n = lyricBars.length;
+  if (!n) return null;
+  const loops = vocal && voiceOn && !take && state.bpm === vocal.bpm;   /* stay with a voice take that repeats */
+  return lyricBars[(loops ? Math.max(0, bar) % vocal.bars : Math.max(0, bar)) % n];
+}
+function paintWords(bar, i){
+  const box = $('karaoke'), show = playing && wordsOn() && !(take && take.done);
+  box.hidden = !show;
+  if (!show){ wordKey = ''; return; }
+  const f = wordBar(bar), key = bar + '|' + f.words.join(' ');
+  const line = $('kar-line'), grid = $('kar-grid');
+  if (key !== wordKey){
+    wordKey = key; line.textContent = ''; grid.textContent = '';
+    f.words.forEach(w => { const sp = document.createElement('span'); sp.textContent = w; line.appendChild(sp); line.appendChild(document.createTextNode(' ')); });
+    for (let k = 0; k < 16; k++){ const c = document.createElement('i'), m = f.marks.find(x => x.at === k); if (m) c.className = m.hard ? 'syl hard' : 'syl'; grid.appendChild(c); }
+    $('kar-next').textContent = 'Next: ' + f.next;
+  }
+  const at = bar < 0 ? -1 : i;
+  $('kar-pos').textContent = (f.part ? f.part + ' · ' : '') + (bar < 0 ? 'Get ready' : 'Bar ' + (lyricBars.indexOf(f) + 1) + ' of ' + lyricBars.length);
+  let now = -1;
+  f.marks.forEach(m => { if (m.at <= at) now = m.w; });
+  const spans = line.querySelectorAll('span'), first = f.marks.length ? f.marks[0].w : 0;
+  spans.forEach((sp, k) => { sp.className = k === now ? 'now' : (at >= 0 && (k < first || k < now) ? 'sung' : ''); });
+  [...grid.children].forEach((c, k) => c.classList.toggle('now', k === at));
+}
+function tickSound(t, hard){
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.value = hard ? 2100 : 1500; g.gain.setValueAtTime(hard ? 0.16 : 0.09, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
+  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.04);   /* straight to your ears, never into a saved song */
+}
+/* the mood picks the beat, key and sound; long lines slow it down */
+function suggest(){
+  const m = MOOD_SETS[state.mood], longest = lyricBars.reduce((n, b) => Math.max(n, b.marks.length), 0);
+  return Object.assign({}, m, {bpm:m.bpm - (longest > 13 ? 8 : 0)});
+}
+function useSuggestion(){
+  const m = suggest(), b = BEATS[m.beat], P = state.patterns[state.pat];
+  audio(); stop(); mark();
+  P.kick = row(b.k); P.snare = row(b.s); P.hat = row(b.h); P.bass = sparse(b.b);
+  state.bpm = m.bpm; state.swing = SWINGS[b.swing].v; state.scale = m.scale; state.tone = m.tone; edit = -1;
+  applyTone(); fitSteps(); retune(); paintTuning(); paintSeq(); paintBar(); paintChain(); save(); buzz(10);
+  say('Loaded ' + b.name + ' into pattern ' + (state.pat + 1) + '.', 3000);
+}
+function buildLyrics(){
+  const body = $('sheet-body'); body.textContent = ''; body.classList.add('studio-body'); sheetTiles = [];
+  $('sheet-title').textContent = 'Lyrics'; $('sheet-hint').textContent = '/ or new line = next bar';
+  const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const button = (cls, name, id, click) => { const b = make('button', cls, name); b.id = id; b.addEventListener('click', () => { buzz(6); click(); }); return b; };
+  const row4 = (cls) => { const w = make('div', 'tonetabs ' + cls); w.setAttribute('role', 'group'); body.appendChild(w); return w; };
+  const box = make('textarea', 'words'); box.id = 'words'; box.maxLength = 1500; box.value = state.lyrics; box.placeholder = 'My first line /\nMy second line /\nAdd - for a short pause';
+  box.setAttribute('aria-label', 'Your lyrics'); body.appendChild(box);
+  /* brackets and slashes are a nuisance on a phone keyboard, so tap them in */
+  const marks = row4('four');
+  const insert = part => {
+    const a = box.selectionStart, before = box.value.slice(0, a), gap = before && !before.endsWith('\n') ? '\n' : '';
+    const add = part === '/' ? ' /\n' : gap + '[' + part + ']\n';
+    box.value = before + add + box.value.slice(box.selectionEnd); box.selectionStart = box.selectionEnd = a + add.length;
+    box.dispatchEvent(new Event('input'));
+  };
+  ['Verse', 'Chorus', 'Bridge', '/'].forEach((n, k) => marks.appendChild(button('cap', n === '/' ? '/ bar' : '+ ' + n, 'ins-' + k, () => insert(n))));
+  const moods = row4('four');
+  const tip = make('p', 'gsum'); tip.id = 'sugg';
+  const use = button('bigbtn cap', 'Use this beat', 'use-beat', useSuggestion);
+  const paint = () => {
+    [...moods.children].forEach((b, k) => b.setAttribute('aria-selected', k === state.mood));
+    const m = suggest();
+    tip.textContent = lyricBars.length ? lyricBars.length + ' bars. Try ' + BEATS[m.beat].name + ', ' + m.bpm + ' BPM, ' + SCALES[m.scale].name + ' key, ' + TONES[m.tone].name + '. It replaces pattern ' + (state.pat + 1) + '\'s drums and bass.' : 'Add your words, then pick a mood.';
+    use.disabled = practice.disabled = record.disabled = !lyricBars.length;
+  };
+  MOOD_SETS.forEach((m, k) => moods.appendChild(button('cap', m.name, 'mood-' + k, () => { state.mood = k; save(); paint(); })));
+  body.appendChild(tip); body.appendChild(use);
+  const two = row4('two');
+  const ticks = button('cap', '', 'ticks', () => { state.ticks = !state.ticks; save(); ticksPaint(); });
+  const ticksPaint = () => { ticks.textContent = state.ticks ? 'Syllable ticks on' : 'Syllable ticks off'; ticks.setAttribute('aria-selected', state.ticks); };
+  const practice = button('cap', 'Practice', 'practice', () => { state.words = true; save(); closeSheet(); stop(); start(); });
+  two.appendChild(ticks); two.appendChild(practice); ticksPaint();
+  const record = button('bigbtn cap', '● Record my voice', 'words-rec', () => {
+    lengthPick = lengths().length - 1; beginTake('vocal'); });
+  body.appendChild(record);
+  box.addEventListener('input', () => { state.lyrics = box.value; lyricBars = flowBars(box.value); save(); paint(); });
+  paint();
 }
 /* ---------- picker: one sheet for drum kits and synth tones; a tap chooses and plays a preview ---------- */
 let sheetKind = null, sheetTiles = [], pvTimers = [];
@@ -2137,6 +2327,11 @@ function openSheet(kind, keepTab){
   const body = $('sheet-body'); body.textContent = '';
   $('sheet-hint').textContent = kind === 'help' ? '' : 'Tap to hear and choose';
   $('sheet-title').textContent = kind === 'kit' ? 'Drum kit' : kind === 'tone' ? 'Synth sound' : kind === 'bass' ? 'Bass sound' : 'How do I…?';
+  if (kind === 'lyrics'){
+    buildLyrics();
+    const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
+    return;
+  }
   if (kind === 'studio'){
     delArmed = false; buildStudio();
     const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
@@ -2404,6 +2599,7 @@ let spaceHeld = false;
 const typing = e => /^(BUTTON|INPUT|LABEL)$/.test(e.target.tagName);
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.tagName === 'TEXTAREA') return;   /* typing lyrics */
   if (e.key >= '1' && e.key <= '8'){
     const idx = +e.key - 1;
     if (idx < leadCount()) setLead(leadAt(idx), idx);
