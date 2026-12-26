@@ -45,9 +45,9 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .play i{width:0; height:0; border-left:13px solid var(--ink); border-block:8px solid transparent; margin-left:3px}
 .play[aria-pressed="true"]{background:var(--kick); box-shadow:0 0 18px color-mix(in srgb, var(--kick) 55%, transparent)}
 .play[aria-pressed="true"] i{width:13px; height:13px; border:0; background:var(--ink); border-radius:3px; margin:0}
-.pats{flex:1; display:flex; align-items:stretch; gap:6px; min-width:0}
+.pats{flex:1; display:flex; align-items:stretch; gap:4px; min-width:0}
 .pats .lbl{align-self:center; font-size:8px; letter-spacing:.08em}
-.pat{flex:1; border-radius:12px; font-family:var(--font-display); font-size:14px; font-weight:700; color:var(--mute)}
+.pat{flex:1; min-width:0; padding:0; border-radius:12px; font-family:var(--font-display); font-size:14px; font-weight:700; color:var(--mute)}
 .pat[aria-pressed="true"]{background:var(--lead); border-color:var(--lead); color:var(--ink); box-shadow:var(--hi), 0 0 16px color-mix(in srgb, var(--lead) 40%, transparent)}
 .pat.target{border-style:dashed; border-color:var(--lead); color:var(--text)}
 .pill{flex:none; padding:0 12px; border-radius:12px; font-size:12px; font-weight:600; color:var(--mute); display:flex; align-items:center; gap:7px}
@@ -143,8 +143,10 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .partrow>span{font-weight:700; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .studio{flex:none; height:34px; border-radius:10px; font-weight:700; font-size:13px; color:var(--lead); border-color:var(--lead)}
 .bigbtn{flex:none; height:48px; border-radius:12px; font-weight:700; font-size:15px; color:var(--ink); background:var(--lead); border-color:var(--lead)}
+@media (max-width:399px){ .play{width:46px} #chain-on{padding:0 8px; gap:5px} .bar{gap:6px} .pats{gap:3px} }
 @media (max-height:640px){
   .chain-cap{display:none}
+  .studio-body .partrow + .partrow{margin-top:-3px}
   .mybeats{gap:4px}
   .mybeats button{height:34px; font-size:12px}
   .mybeats small{font-size:9.5px}
@@ -237,6 +239,8 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .tonetabs button[aria-selected="true"]{color:var(--ink); background:var(--lead); border-color:var(--lead)}
 .tonetabs.two{grid-template-columns:repeat(2, 1fr)}
 .tonetabs.one{grid-template-columns:1fr}
+.tonetabs.six{grid-template-columns:repeat(6, minmax(0,1fr)); gap:4px}
+.tonetabs.six button{font-size:12px; padding:0; white-space:nowrap}
 .tonetabs.five{grid-template-columns:repeat(5, minmax(0,1fr)); gap:4px}
 .tonetabs.five button{font-size:11px; padding:0; white-space:nowrap}
 .tonetabs.four{grid-template-columns:repeat(4, 1fr); gap:4px}
@@ -331,7 +335,7 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 <main class="app">
   <header class="bar">
     <button id="play" class="play" aria-pressed="false" aria-label="Play"><i></i></button>
-    <div class="pats" id="pat-btns" role="group" aria-label="Pattern"><span class="lbl">Pattern</span></div>
+    <div class="pats" id="pat-btns" role="group" aria-label="Pattern"></div>
     <button id="chain-on" class="pill cap" aria-pressed="false"><i></i>Song</button>
   </header>
 
@@ -713,6 +717,7 @@ const SR = 44100, OCT_MIN = 2, OCT_MAX = 6;
 const $ = id => document.getElementById(id);
 const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+const PATS = 6, PAT_IDS = [...Array(PATS).keys()];
 const row = on => Array.from({length:16}, (_, i) => on.includes(i));
 const sparse = map => Array.from({length:16}, (_, i) => (i in map ? map[i] : -1));
 const pattern = (k, s, h, b, p) => ({kick:row(k), snare:row(s), hat:row(h), bass:sparse(b), pads:sparse(p), padNote:sparse({})});
@@ -745,6 +750,8 @@ const state = {lyrics:'', mood:0, words:false, ticks:false, beats:[],
     pattern([0,4,8,10,12], [4,12], [0,2,4,6,8,10,12,14,15], {0:0, 3:0, 6:4, 8:5, 11:5, 14:3}, {7:0, 15:2}),
     pattern([0,4,8,12,14], [4,12,15], [0,2,4,6,8,10,12,13,14,15], {0:0, 3:0, 6:2, 8:3, 11:3, 14:4}, {7:0}),
     pattern([0,8], [12], [2,6,10,14], {0:5, 4:5, 8:3, 12:4}, {4:0, 12:0}),
+    pattern([], [], [], {}, {}),
+    pattern([], [], [], {}, {}),
     pattern([], [], [], {}, {})
   ],
   /* the pattern on screen, which is also the one playing */
@@ -779,11 +786,11 @@ function save(){
       return {name:String(b.name).slice(0, 30), p:c, snd:{bpm:int(d.bpm, 60, 180, 104), swing:SWINGS.some(w => w.v === d.swing) ? d.swing : 0, scale:d.scale, root:int(d.root, 0, 11, 0),
         tone:d.tone, bass:BASSES[d.bass] || TONES[d.bass - 100] ? d.bass : 0, kit:d.kit, bassDrop:d.bassDrop}};
     }).filter(Boolean);
-    if (Array.isArray(s.patterns)) s.patterns.slice(0, 4).forEach((t, i) => { const c = clean(t); if (c) state.patterns[i] = c; });
+    if (Array.isArray(s.patterns)) s.patterns.slice(0, PATS).forEach((t, i) => { const c = clean(t); if (c) state.patterns[i] = c; });
     else { const c = clean(s.tracks); if (c) state.patterns[0] = c; }   /* a save from before patterns existed */
-    state.pat = int(s.pat, 0, 3, 0);
+    state.pat = int(s.pat, 0, PATS - 1, 0);
     state.lyrics = typeof s.lyrics === 'string' ? s.lyrics.slice(0, 1500) : ''; state.mood = int(s.mood, 0, 3, 0); state.words = !!s.words; state.ticks = !!s.ticks;
-    if (Array.isArray(s.chain)) state.chain = s.chain.filter(v => Number.isInteger(v) && v >= 0 && v <= 3).slice(0, 64);
+    if (Array.isArray(s.chain)) state.chain = s.chain.filter(v => Number.isInteger(v) && v >= 0 && v < PATS).slice(0, 64);
     state.chainOn = !!s.chainOn;
     state.bpm = int(s.bpm, 60, 180, 104); state.oct = int(s.oct, OCT_MIN, OCT_MAX, 4); state.backOct = int(s.backOct, OCT_MIN, OCT_MAX, state.oct);
     state.scale = int(s.scale, 0, SCALES.length - 1, 0); state.tone = int(s.tone, 0, TONES.length - 1, 0); state.bass = Number.isInteger(s.bass) && (BASSES[s.bass] || TONES[s.bass - 100]) ? s.bass : 0;
@@ -1407,7 +1414,7 @@ function drawScope(flat){
 const stepEls = [], tabEls = {}, padEls = [], keyEls = [], patEls = [];
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-for (let i = 0; i < 4; i++){
+for (let i = 0; i < PATS; i++){
   const b = document.createElement('button'); b.className = 'pat cap'; b.id = 'pat-' + i; b.textContent = i + 1;
   b.setAttribute('aria-label', 'Pattern ' + (i + 1));
   b.addEventListener('click', () => {
@@ -1805,7 +1812,7 @@ const GUIDE = [
   ['Use a loop', 'Tap Load file and pick a loop. Pads hold up to 12 seconds. Tap "Fit beat" to make it last a whole number of beats, then on the Steps tab put it on the first square of Samples. While a long sound plays, the button in the corner of its pad says Stop.'],
   ['Make my sound fit the beat', 'Tap "Fit beat" in the corner of a pad. The sound is stretched or squeezed to last an exact number of beats, without changing how high or low it is, and it keeps fitting if you change Speed. Tap again for a longer fit, and once more to go back to its own length. Big stretches can sound a little rough.'],
   ['Put my sound in the beat', 'On the Steps tab pick Samples. Tap the pad you want below, then tap a square. Use the slider if you want that hit on a different note.'],
-  ['What 1 2 3 4 are', 'Four patterns: four different beats you can keep. Tap a number to switch to it and edit it. To copy one, open the Song tab, tap "Copy pattern", then tap the number to paste into.'],
+  ['What 1 to 6 are', 'Six patterns: six different beats you can keep. Tap a number to switch to it and edit it. To copy one, open the Song tab, tap "Copy pattern", then tap the number to paste into.'],
   ['Make a song', 'On the Song tab tap + to add the pattern picked up top, in the order you want. Tap a number in the list to remove it. Turn on Song next to the pattern numbers and press play: each pattern plays once, then the list repeats.'],
   ['Start a track over', 'On the Steps tab pick the track, then tap "Clear" on the right.'],
   ['Undo a mistake', 'Tap the curved arrow next to the question mark. It steps back through your changes to the beats and the song, one at a time.'],
@@ -1885,8 +1892,8 @@ function buildBeats(body, make){
     }
     body.appendChild(w);
   };
-  body.appendChild(make('span', 'lbl', 'Put it in pattern'));
-  set('four', [0, 1, 2, 3].map(i => [i + 1 + (emptyPattern(state.patterns[i]) ? ' · empty' : ''), 'beatpat-' + i, beatPat === i,
+  body.appendChild(make('span', 'lbl', 'Put it in pattern (• has steps)'));
+  set('six', PAT_IDS.map(i => [i + 1 + (emptyPattern(state.patterns[i]) ? '' : ' •'), 'beatpat-' + i, beatPat === i,
     () => { beatPat = i; beatOn = -1; armed = ''; if (!(playing && state.chainOn)){ state.pat = i; edit = -1; paintSeq(); paintBar(); paintChain(); save(); } buzz(6); buildGenre(); }]));
   body.appendChild(make('span', 'lbl', 'Speed and bounce'));
   set('two', [['Keep mine', 'feel-mine', !beatFeel, () => { beatFeel = false; buzz(6); buildGenre(); }],
@@ -1999,9 +2006,9 @@ function buildMine(body, make){
   $('sheet-title').textContent = 'Beats';
   $('sheet-hint').textContent = armed ? (delBeat ? 'Tap again to delete' : 'Tap again to replace your steps') : delBeat ? 'Tap one to delete' : 'Saved for later';
   const button = (cls, name, id, click) => { const b = make('button', cls, name); b.id = id; b.addEventListener('click', click); return b; };
-  body.appendChild(make('span', 'lbl', 'Pattern to use'));
-  const pats = make('div', 'tonetabs four');
-  [0, 1, 2, 3].forEach(i => { const b = button('cap', i + 1 + (emptyPattern(state.patterns[i]) ? ' · empty' : ''), 'mypat-' + i,
+  body.appendChild(make('span', 'lbl', 'Pattern to use (• has steps)'));
+  const pats = make('div', 'tonetabs six');
+  PAT_IDS.forEach(i => { const b = button('cap', i + 1 + (emptyPattern(state.patterns[i]) ? '' : ' •'), 'mypat-' + i,
     () => { beatPat = i; armed = ''; if (!(playing && state.chainOn)){ state.pat = i; edit = -1; paintSeq(); paintBar(); paintChain(); save(); } buzz(6); buildGenre(); });
     b.setAttribute('aria-selected', beatPat === i); pats.appendChild(b); });
   body.appendChild(pats);
@@ -2326,13 +2333,13 @@ function buildLyrics(){
     if (mustAsk('lyrics', lyrPat)){ paint(); return; }
     useSuggestion(); paint(); });
   const later = button('bigbtn quiet cap', 'Save for later', 'save-beat', () => { const g = suggestion(); keepBeat(g.name + ' lyrics', g.p, g.snd); });
-  const pats = make('div', 'tonetabs four');
-  [0, 1, 2, 3].forEach(i => pats.appendChild(button('cap', '', 'lyrpat-' + i, () => { lyrPat = i; armed = ''; paint(); })));
+  const pats = make('div', 'tonetabs six');
+  PAT_IDS.forEach(i => pats.appendChild(button('cap', '', 'lyrpat-' + i, () => { lyrPat = i; armed = ''; paint(); })));
   const paint = () => {
     [...moods.children].forEach((b, k) => b.setAttribute('aria-selected', k === state.mood));
     const m = suggest();
     tip.textContent = lyricBars.length ? lyricBars.length + ' bars. Try ' + BEATS[m.beat].name + ', ' + m.bpm + ' BPM, ' + SCALES[m.scale].name + ' key, ' + TONES[m.tone].name + '.' : 'Add your words, then pick a mood.';
-    [...pats.children].forEach((b, i) => { b.textContent = i + 1 + (emptyPattern(state.patterns[i]) ? ' · empty' : ''); b.setAttribute('aria-selected', i === lyrPat); });
+    [...pats.children].forEach((b, i) => { b.textContent = i + 1 + (emptyPattern(state.patterns[i]) ? '' : ' •'); b.setAttribute('aria-selected', i === lyrPat); });
     use.textContent = armed === 'lyrics' ? 'Tap again to replace' : 'Use now';
     use.disabled = later.disabled = practice.disabled = record.disabled = toSong.disabled = !lyricBars.length;
   };
@@ -2353,7 +2360,7 @@ function buildLyrics(){
   paint();
 }
 /* ---------- a song from the parts in your lyrics ----------
-   Each part (Verse, Chorus, Bridge…) plays one of the four patterns, one bar of Song per bar of words, in the
+   Each part (Verse, Chorus, Bridge…) plays one of the six patterns, one bar of Song per bar of words, in the
    order written. Empty patterns get a beat that suits the part; patterns with steps are left as they are. */
 const partOf = b => { const n = (b.part || '').replace(/\s*\d+$/, '').trim() || 'Verse'; return n[0].toUpperCase() + n.slice(1).toLowerCase(); };
 const songParts = () => [...new Set(lyricBars.map(partOf))];
@@ -2388,8 +2395,8 @@ function buildSong(){
   const parts = songParts();
   parts.forEach((name, n) => {
     const line = make('div', 'partrow'); line.appendChild(make('span', '', name));
-    const set = make('div', 'tonetabs four'); set.setAttribute('role', 'group'); set.setAttribute('aria-label', 'Pattern for ' + name);
-    [0, 1, 2, 3].forEach(i => { const b = button('cap', i + 1 + (emptyPattern(state.patterns[i]) ? '' : ' •'), 'part-' + n + '-' + i, () => { partPats[name] = i; buildSong(); });
+    const set = make('div', 'tonetabs six'); set.setAttribute('role', 'group'); set.setAttribute('aria-label', 'Pattern for ' + name);
+    PAT_IDS.forEach(i => { const b = button('cap', i + 1 + (emptyPattern(state.patterns[i]) ? '' : ' •'), 'part-' + n + '-' + i, () => { partPats[name] = i; buildSong(); });
       b.setAttribute('aria-selected', partPats[name] === i); b.setAttribute('aria-label', 'Pattern ' + (i + 1) + (emptyPattern(state.patterns[i]) ? ', empty' : ', has steps')); set.appendChild(b); });
     line.appendChild(set); body.appendChild(line);
   });
@@ -2409,7 +2416,7 @@ function openSong(){
   const parts = songParts();
   partPats = {}; remake = false; armed = '';
   /* the sung parts get patterns first, then any intro or outro */
-  [...parts].sort((a, b) => /^(intro|outro)/i.test(a) - /^(intro|outro)/i.test(b)).forEach((n, k) => { partPats[n] = k < 4 ? k : 0; });
+  [...parts].sort((a, b) => /^(intro|outro)/i.test(a) - /^(intro|outro)/i.test(b)).forEach((n, k) => { partPats[n] = k < PATS ? k : 0; });
   buildSong();
 }
 /* ---------- picker: one sheet for drum kits and synth tones; a tap chooses and plays a preview ---------- */
