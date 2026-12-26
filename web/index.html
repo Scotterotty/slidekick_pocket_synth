@@ -130,10 +130,20 @@ button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor
 .kar-grid i.now.syl::after{background:#1b1526}
 .kar-next{margin:0; font-size:14px; color:var(--mute)}
 .words{flex:1; min-height:64px; width:100%; box-sizing:border-box; resize:none; padding:8px 10px; border-radius:10px; border:1px solid rgba(255,255,255,.18); background:rgba(0,0,0,.28); color:var(--text); font:inherit; font-size:14px; line-height:1.45}
+.pair{flex:none; display:grid; grid-template-columns:1fr 1fr; gap:6px}
+.bigbtn.quiet{background:none; color:var(--lead)}
+.bigbtn:disabled{opacity:.4}
+.armed{border-color:var(--kick)!important; box-shadow:0 0 0 2px var(--kick)}
+.mybeats{flex:none; display:grid; grid-template-columns:1fr 1fr; gap:6px}
+.mybeats button{height:44px; border-radius:10px; font-weight:700; font-size:13px; display:flex; flex-direction:column; align-items:center; justify-content:center}
+.mybeats small{font-weight:400; font-size:10.5px; color:var(--mute)}
 .studio{flex:none; height:34px; border-radius:10px; font-weight:700; font-size:13px; color:var(--lead); border-color:var(--lead)}
 .bigbtn{flex:none; height:48px; border-radius:12px; font-weight:700; font-size:15px; color:var(--ink); background:var(--lead); border-color:var(--lead)}
 @media (max-height:640px){
   .chain-cap{display:none}
+  .mybeats{gap:4px}
+  .mybeats button{height:34px; font-size:12px}
+  .mybeats small{font-size:9.5px}
   #sheet-body.studio-body{gap:5px}
   .words{min-height:56px; font-size:12.5px}
   .studio-body .bigbtn{height:34px; font-size:13px}
@@ -717,7 +727,7 @@ function bassDef(v){
   return {name:t.name, tone:t, gain};
 }
 const BASS_FIX = {"Buzz": 5.5, "Hollow": 1.6, "Soft": 6.1, "Organ": 4.4, "Bells": 8.6, "E. guitar": 6.5, "Mellow": 4.8, "Bowed": 8.7, "Voice": 6.3, "Acid": 6.2, "Bell": 10.7, "Ping": 9.9, "Piano": 20.2, "Glass hum": 22, "Harmonics": 26.0, "Voxy bass": 14.7, "Woodsy bass": 15.6, "Thick bass": 16.9, "Trance bass": 14.5, "G-funk whine": 5.6, "Rhodes keys": 7.5, "Upright bass": 8.6, "808 boom": 3.1, "Brass stab": 4.8, "Orch hit": 4.6, "Vibes": 8.9};   /* dB, measured */
-const state = {lyrics:'', mood:0, words:false, ticks:false, 
+const state = {lyrics:'', mood:0, words:false, ticks:false, beats:[], 
   bpm:104, oct:4, backOct:4, follow:true, scale:0, tone:0, bass:0, root:0, span:1, mine:[], useMine:false, myIdx:0, glide:false, latch:false, haptics:true, swing:0,
   src:'synth', sel:'kick', pad:0, idx:0, kit:1, bassDrop:1,
   pat:0, chain:[0,0,2,0,1], chainOn:false,
@@ -738,8 +748,8 @@ let chainPos = -1, copyArmed = false;
 /* remembered per browser: patterns, chain and settings, never the recordings */
 const KEY = 'slidekick-v1';
 function save(){
-  try { const {lyrics,mood,words,ticks,bpm,oct,backOct,follow,scale,tone,bass,root,span,mine,useMine,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns} = state;
-    localStorage.setItem(KEY, JSON.stringify({lib:2,lyrics,mood,words,ticks,bpm,oct,backOct,follow,scale,tone,bass,root,span,mine,useMine,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns})); } catch (e) {}
+  try { const {beats,lyrics,mood,words,ticks,bpm,oct,backOct,follow,scale,tone,bass,root,span,mine,useMine,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns} = state;
+    localStorage.setItem(KEY, JSON.stringify({lib:2,beats,lyrics,mood,words,ticks,bpm,oct,backOct,follow,scale,tone,bass,root,span,mine,useMine,glide,haptics,swing,sel,kit,bassDrop,pat,chain,chainOn,patterns})); } catch (e) {}
 }
 (function load(){
   try {
@@ -753,6 +763,12 @@ function save(){
         bass:t.bass.map(v => int(v, 0, 15, -1)), pads:t.pads.map(v => int(v, 0, 3, -1)),
         padNote:Array.isArray(t.padNote) && t.padNote.length === 16 ? t.padNote.map(v => int(v, 0, 15, -1)) : sparse({})};
     };
+    if (Array.isArray(s.beats)) state.beats = s.beats.slice(0, 8).map(b => {
+      const c = b && clean(b.p), d = b && b.snd;
+      if (!c || !d || !KITS[d.kit] || !TONES[d.tone] || !SCALES[d.scale]) return null;
+      return {name:String(b.name).slice(0, 30), p:c, snd:{bpm:int(d.bpm, 60, 180, 104), swing:SWINGS.some(w => w.v === d.swing) ? d.swing : 0, scale:d.scale, root:int(d.root, 0, 11, 0),
+        tone:d.tone, bass:BASSES[d.bass] || TONES[d.bass - 100] ? d.bass : 0, kit:d.kit, bassDrop:d.bassDrop}};
+    }).filter(Boolean);
     if (Array.isArray(s.patterns)) s.patterns.slice(0, 4).forEach((t, i) => { const c = clean(t); if (c) state.patterns[i] = c; });
     else { const c = clean(s.tracks); if (c) state.patterns[0] = c; }   /* a save from before patterns existed */
     state.pat = int(s.pat, 0, 3, 0);
@@ -890,21 +906,30 @@ function restorePads(){
 /* ---------- undo: steps back through changes to the patterns and the song ---------- */
 const undoStack = [];
 let undoTag = '';
-function mark(tag){
+const soundNow = () => { const {bpm,swing,scale,root,tone,bass,kit,bassDrop} = state; return {bpm,swing,scale,root,tone,bass,kit,bassDrop}; };
+function mark(tag, sound){
   if (tag && tag === undoTag) return;          /* one entry for a whole slide of the slider */
   undoTag = tag || '';
-  const snap = JSON.stringify({patterns:state.patterns, chain:state.chain});
+  const snap = JSON.stringify({patterns:state.patterns, chain:state.chain, snd:sound ? soundNow() : undefined});
   if (undoStack[undoStack.length - 1] === snap) return;
   undoStack.push(snap); if (undoStack.length > 40) undoStack.shift();
   paintUndo();
 }
+/* put speed, key and sounds back the way a saved beat or an undo step has them */
+function useSound(snd){
+  Object.assign(state, snd); keyRoot = state.root; if (ac && gate) gateOff();
+  loadKit(KITS[state.kit]); if (bassDef(state.bass).file) want(bassDef(state.bass).file);
+  state.idx = Math.min(state.idx, segCount() - 1); applyTone(); retune(); paintTuning();
+}
 function undo(){
-  const now = JSON.stringify({patterns:state.patterns, chain:state.chain});
+  const same = snap => { const s = JSON.parse(snap);
+    return JSON.stringify([s.patterns, s.chain]) === JSON.stringify([state.patterns, state.chain]) && (!s.snd || JSON.stringify(s.snd) === JSON.stringify(soundNow())); };
   let snap = undoStack.pop();
-  while (snap === now && undoStack.length) snap = undoStack.pop();
-  if (!snap || snap === now){ paintUndo(); return; }
+  while (snap && same(snap)) snap = undoStack.pop();
+  if (!snap){ paintUndo(); return; }
   const s = JSON.parse(snap);
   state.patterns = s.patterns; state.chain = s.chain; edit = -1; undoTag = ''; chainPos = -1;
+  if (s.snd) useSound(s.snd);
   buzz(8); paintSeq(); paintBar(); paintChain(); paintUndo(); save(); say('Undone');
 }
 function paintUndo(){ $('undo').disabled = !undoStack.length; }
@@ -1747,7 +1772,8 @@ const GUIDE = [
   ['Play notes', 'Touch the tall slider on the right and slide up and down. Every spot is a note that fits the music. The Hold button keeps the last note ringing, and Stay on keeps it going until you tap Hold again.'],
   ['Go higher or lower', 'Use Octave − and + under the sample pads. An octave is one full set of notes, so + plays the same notes higher and − plays them lower. The slider relabels, and the bass line moves with you.'],
   ['Make a beat', 'Press the play button. On the Steps tab pick Kick, Snare or Hat, then tap the 16 squares to switch hits on and off. They play left to right, top row first.'],
-  ['Put lyrics on the beat', 'On the Song tab tap Lyrics. End each bar with / or a new line, put - on its own for a short pause, and tap Verse, Chorus or Bridge to name a part. A [Chorus] with nothing under it repeats your chorus. Pick a mood. Use this beat loads a matching beat. Practice lights up your words in time. It guesses syllables, so change a line if the timing feels off.'],
+  ['Put lyrics on the beat', 'On the Song tab tap Lyrics. End each bar with / or a new line, put - on its own for a short pause, and tap Verse, Chorus or Bridge to name a part. A [Chorus] with nothing under it repeats your chorus. Pick a mood. Use now puts a matching beat in the pattern you pick. Save for later keeps it in Beats, My beats. Practice lights up your words in time. It guesses syllables, so change a line if the timing feels off.'],
+  ['Keep a beat for later', 'Tap Beats, then My beats. Save pattern keeps your steps with their speed, key and sounds. Tap a saved beat to load it. Replacing steps you made yourself takes a second tap, and the undo arrow brings them back.'],
   ['Sing over your loop', 'On the Song tab tap Vocals & save. Wear headphones, pick a length and tap Record vocals. After the count of four, sing. If your voice sounds late, tap Earlier.'],
   ['Save your song', 'In Vocals & save tap Save song file. The song plays once and is saved with your voice and anything you play live on the slider or pads. In the app it goes to your Downloads folder.'],
   ['Use a ready-made beat', 'Tap Beats. Pick which pattern to fill, then tap a beat and it starts playing. Do the same for other patterns. The undo arrow brings back what was there.'],
@@ -1811,19 +1837,35 @@ const BEATS = [
   {name:'Late night', bpm:142, swing:0, k:[0,6,9,15], s:[8,14], h:[0,3,6,8,11,14], b:{0:0,6:2,9:4,15:3}}
 ];
 let genreTab = 0, beatPat = 0, beatFeel = false, beatOn = -1;
-const emptyPattern = p => !p.kick.some(Boolean) && !p.snare.some(Boolean) && !p.hat.some(Boolean) && p.bass.every(v => v < 0);
+const emptyPattern = p => !p.kick.some(Boolean) && !p.snare.some(Boolean) && !p.hat.some(Boolean) && p.bass.every(v => v < 0) && p.pads.every(v => v < 0);
+/* steps you made yourself are only replaced on a second tap. Ready-made and saved beats can be swapped freely. */
+const drumsOf = p => JSON.stringify([p.kick, p.snare, p.hat, p.bass]);
+const whole = p => JSON.stringify([p.kick, p.snare, p.hat, p.bass, p.pads, p.padNote]);
+const seenBeats = new Set();
+let armed = '';
+function ownSteps(i){
+  const p = state.patterns[i];
+  if (emptyPattern(p) || seenBeats.has(drumsOf(p)) || state.beats.some(b => whole(b.p) === whole(p))) return false;
+  return !BEATS.some(b => drumsOf({kick:row(b.k), snare:row(b.s), hat:row(b.h), bass:sparse(b.b)}) === drumsOf(p));
+}
+/* true when this tap should only ask */
+function mustAsk(key, i){
+  if (!ownSteps(i) || armed === key){ armed = ''; return false; }
+  armed = key; buzz(20); return true;
+}
 function loadBeat(n){
   const b = BEATS[n], P = state.patterns[beatPat];
-  audio(); mark();
+  if (mustAsk('beat' + n, beatPat)){ buildGenre(); return; }
+  audio(); mark('', true);
   P.kick = row(b.k); P.snare = row(b.s); P.hat = row(b.h); P.bass = sparse(b.b);
   if (beatFeel){ state.bpm = b.bpm; state.swing = SWINGS[b.swing].v; }
   if (!(playing && state.chainOn)){ state.pat = beatPat; edit = -1; }   /* leave a playing Song to run */
-  beatOn = n; paintTuning(); paintBar(); paintChain(); save(); buzz(10);
+  seenBeats.add(drumsOf(P)); beatOn = n; paintTuning(); paintBar(); paintChain(); save(); buzz(10);
   if (!playing && !state.chainOn) start();
   buildGenre();
 }
 function buildBeats(body, make){
-  $('sheet-title').textContent = 'Beats'; $('sheet-hint').textContent = 'Tap to use';
+  $('sheet-title').textContent = 'Beats'; $('sheet-hint').textContent = armed ? 'Tap again to replace your steps' : 'Tap to use';
   const set = (cls, items) => {
     const w = make('div', 'tonetabs ' + cls); w.setAttribute('role', 'group');
     for (const [name, id, on, click] of items){
@@ -1833,7 +1875,7 @@ function buildBeats(body, make){
   };
   body.appendChild(make('span', 'lbl', 'Put it in pattern'));
   set('four', [0, 1, 2, 3].map(i => [i + 1 + (emptyPattern(state.patterns[i]) ? ' · empty' : ''), 'beatpat-' + i, beatPat === i,
-    () => { beatPat = i; beatOn = -1; if (!(playing && state.chainOn)){ state.pat = i; edit = -1; paintSeq(); paintBar(); paintChain(); save(); } buzz(6); buildGenre(); }]));
+    () => { beatPat = i; beatOn = -1; armed = ''; if (!(playing && state.chainOn)){ state.pat = i; edit = -1; paintSeq(); paintBar(); paintChain(); save(); } buzz(6); buildGenre(); }]));
   body.appendChild(make('span', 'lbl', 'Speed and bounce'));
   set('two', [['Keep mine', 'feel-mine', !beatFeel, () => { beatFeel = false; buzz(6); buildGenre(); }],
     ['Match the beat', 'feel-beat', beatFeel, () => { beatFeel = true; buzz(6); buildGenre(); }]]);
@@ -1843,6 +1885,7 @@ function buildBeats(body, make){
     const map = make('span', 'bmap'); map.setAttribute('aria-hidden', 'true');
     for (const hits of [b.h, b.s, b.k]) for (let i = 0; i < 16; i++) map.appendChild(make('i', hits.includes(i) ? 'on' : ''));
     t.append(map, make('small', '', b.bpm + ' bpm'));
+    if (armed === 'beat' + n) t.classList.add('armed');
     t.addEventListener('click', () => loadBeat(n));
     grid.appendChild(t);
   });
@@ -1871,14 +1914,15 @@ function buildGenre(){
   const body = $('sheet-body'); body.textContent = ''; sheetTiles = [];
   const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   if (!pick){
-    const tabs = make('div', 'tonetabs two'); tabs.setAttribute('role', 'tablist');
-    ['Hip-hop beats', 'By genre'].forEach((name, n) => {
+    const tabs = make('div', 'tonetabs'); tabs.setAttribute('role', 'tablist');
+    ['Hip-hop', 'By genre', 'My beats'].forEach((name, n) => {
       const t = make('button', 'cap', name); t.id = 'genretab-' + n; t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', genreTab === n);
-      t.addEventListener('click', () => { genreTab = n; buzz(6); buildGenre(); });
+      t.addEventListener('click', () => { genreTab = n; armed = ''; delBeat = false; buzz(6); buildGenre(); });
       tabs.appendChild(t);
     });
     body.appendChild(tabs);
     if (genreTab === 0){ buildBeats(body, make); return; }
+    if (genreTab === 2){ buildMine(body, make); return; }
     $('sheet-title').textContent = 'Beats'; $('sheet-hint').textContent = 'What are you making?';
     const grid = make('div', 'genres');
     GENRES.forEach((g, n) => {
@@ -1910,12 +1954,60 @@ function buildGenre(){
   const bar = make('div', 'gbar'), back = make('button', 'cap', 'Back'), go = make('button', 'cap go', 'Use these');
   back.id = 'genre-back'; go.id = 'genre-go';
   back.addEventListener('click', () => { buzz(6); pick = null; buildGenre(); });
-  go.addEventListener('click', applyGenre);
+  go.addEventListener('click', () => {
+    if (pick.beat && mustAsk('genre', state.pat)){ go.textContent = 'Tap again to replace'; return; }
+    applyGenre(); });
   bar.append(back, go); body.appendChild(bar);
+}
+/* ---------- My beats: patterns kept to work on later, each with its speed, key and sounds ---------- */
+const BEAT_MAX = 8;
+let delBeat = false;
+function keepBeat(label, p, snd){
+  if (state.beats.length >= BEAT_MAX){ say('My beats is full. Delete one first.', 4000); return false; }
+  let n = 1; while (state.beats.some(b => b.name === label + ' ' + n)) n++;
+  state.beats.push({name:label + ' ' + n, p:JSON.parse(JSON.stringify(p)), snd}); save(); buzz(10);
+  say('Saved as ' + label + ' ' + n + '. Find it in Beats, My beats.', 4000);
+  return true;
+}
+function useMyBeat(n){
+  const b = state.beats[n];
+  if (delBeat){
+    if (armed !== 'del' + n){ armed = 'del' + n; } else { armed = ''; delBeat = false; state.beats.splice(n, 1); save(); }
+    buzz(10); buildGenre(); return;
+  }
+  if (mustAsk('mine' + n, beatPat)){ buildGenre(); return; }
+  audio(); mark('', true);
+  state.patterns[beatPat] = JSON.parse(JSON.stringify(b.p)); useSound(Object.assign({}, b.snd));
+  if (!(playing && state.chainOn)){ state.pat = beatPat; edit = -1; }
+  paintSeq(); paintBar(); paintChain(); save(); buzz(10); say(b.name + ' is in pattern ' + (beatPat + 1) + '.', 3000);
+  if (!playing && !state.chainOn) start();
+  buildGenre();
+}
+function buildMine(body, make){
+  $('sheet-title').textContent = 'Beats';
+  $('sheet-hint').textContent = armed ? (delBeat ? 'Tap again to delete' : 'Tap again to replace your steps') : delBeat ? 'Tap one to delete' : 'Saved for later';
+  const button = (cls, name, id, click) => { const b = make('button', cls, name); b.id = id; b.addEventListener('click', click); return b; };
+  body.appendChild(make('span', 'lbl', 'Pattern to use'));
+  const pats = make('div', 'tonetabs four');
+  [0, 1, 2, 3].forEach(i => { const b = button('cap', i + 1 + (emptyPattern(state.patterns[i]) ? ' · empty' : ''), 'mypat-' + i,
+    () => { beatPat = i; armed = ''; if (!(playing && state.chainOn)){ state.pat = i; edit = -1; paintSeq(); paintBar(); paintChain(); save(); } buzz(6); buildGenre(); });
+    b.setAttribute('aria-selected', beatPat === i); pats.appendChild(b); });
+  body.appendChild(pats);
+  const keep = button('bigbtn cap', 'Save pattern ' + (beatPat + 1), 'mine-save', () => { if (keepBeat('My beat', state.patterns[beatPat], soundNow())) buildGenre(); });
+  keep.disabled = emptyPattern(state.patterns[beatPat]); body.appendChild(keep);
+  if (!state.beats.length){ body.appendChild(make('p', 'gsum', 'Nothing saved yet. Saved beats keep their speed, key and sounds.')); return; }
+  const grid = make('div', 'mybeats');
+  state.beats.forEach((b, n) => {
+    const t = button('cap', b.name, 'mine-' + n, () => useMyBeat(n)); t.appendChild(make('small', '', b.snd.bpm + ' bpm'));
+    if (armed === 'mine' + n || armed === 'del' + n) t.classList.add('armed');
+    grid.appendChild(t);
+  });
+  body.appendChild(grid);
+  body.appendChild(button('link', delBeat ? 'Stop deleting' : 'Delete a saved beat', 'mine-del', () => { delBeat = !delBeat; armed = ''; buzz(6); buildGenre(); }));
 }
 function applyGenre(){
   const g = pick.g, chosen = pick;
-  if (chosen.beat) mark();   /* so Undo brings the old beat back */
+  if (chosen.beat) mark('', true);   /* so Undo brings the old beat back */
   if (ac && gate) gateOff();
   state.bpm = g.bpm; state.swing = SWINGS[g.swing].v; state.scale = g.scale;
   state.kit = chosen.drums; state.bass = chosen.bass; state.bassDrop = 1; state.tone = chosen.lead; state.src = 'synth';
@@ -2177,13 +2269,20 @@ function suggest(){
   const m = MOOD_SETS[state.mood], longest = lyricBars.reduce((n, b) => Math.max(n, b.marks.length), 0);
   return Object.assign({}, m, {bpm:m.bpm - (longest > 13 ? 8 : 0)});
 }
+let lyrPat = 0;
+function suggestion(){
+  const m = suggest(), b = BEATS[m.beat];
+  return {name:m.name, beat:b.name,
+    p:{kick:row(b.k), snare:row(b.s), hat:row(b.h), bass:sparse(b.b), pads:sparse({}), padNote:sparse({})},
+    snd:Object.assign(soundNow(), {bpm:m.bpm, swing:SWINGS[b.swing].v, scale:m.scale, tone:m.tone})};
+}
 function useSuggestion(){
-  const m = suggest(), b = BEATS[m.beat], P = state.patterns[state.pat];
-  audio(); stop(); mark();
-  P.kick = row(b.k); P.snare = row(b.s); P.hat = row(b.h); P.bass = sparse(b.b);
-  state.bpm = m.bpm; state.swing = SWINGS[b.swing].v; state.scale = m.scale; state.tone = m.tone; edit = -1;
-  applyTone(); fitSteps(); retune(); paintTuning(); paintSeq(); paintBar(); paintChain(); save(); buzz(10);
-  say('Loaded ' + b.name + ' into pattern ' + (state.pat + 1) + '.', 3000);
+  const g = suggestion(), P = state.patterns[lyrPat];
+  audio(); stop(); mark('', true);
+  P.kick = g.p.kick; P.snare = g.p.snare; P.hat = g.p.hat; P.bass = g.p.bass;
+  state.pat = lyrPat; edit = -1; useSound(g.snd); fitSteps(); seenBeats.add(drumsOf(P));
+  paintSeq(); paintBar(); paintChain(); save(); buzz(10);
+  say('Loaded ' + g.beat + ' into pattern ' + (lyrPat + 1) + '.', 3000);
 }
 function buildLyrics(){
   const body = $('sheet-body'); body.textContent = ''; body.classList.add('studio-body'); sheetTiles = [];
@@ -2204,15 +2303,23 @@ function buildLyrics(){
   ['Verse', 'Chorus', 'Bridge', '/'].forEach((n, k) => marks.appendChild(button('cap', n === '/' ? '/ bar' : '+ ' + n, 'ins-' + k, () => insert(n))));
   const moods = row4('four');
   const tip = make('p', 'gsum'); tip.id = 'sugg';
-  const use = button('bigbtn cap', 'Use this beat', 'use-beat', useSuggestion);
+  const use = button('bigbtn cap', 'Use now', 'use-beat', () => {
+    if (mustAsk('lyrics', lyrPat)){ paint(); return; }
+    useSuggestion(); paint(); });
+  const later = button('bigbtn quiet cap', 'Save for later', 'save-beat', () => { const g = suggestion(); keepBeat(g.name + ' lyrics', g.p, g.snd); });
+  const pats = make('div', 'tonetabs four');
+  [0, 1, 2, 3].forEach(i => pats.appendChild(button('cap', '', 'lyrpat-' + i, () => { lyrPat = i; armed = ''; paint(); })));
   const paint = () => {
     [...moods.children].forEach((b, k) => b.setAttribute('aria-selected', k === state.mood));
     const m = suggest();
-    tip.textContent = lyricBars.length ? lyricBars.length + ' bars. Try ' + BEATS[m.beat].name + ', ' + m.bpm + ' BPM, ' + SCALES[m.scale].name + ' key, ' + TONES[m.tone].name + '. It replaces pattern ' + (state.pat + 1) + '\'s drums and bass.' : 'Add your words, then pick a mood.';
-    use.disabled = practice.disabled = record.disabled = !lyricBars.length;
+    tip.textContent = lyricBars.length ? lyricBars.length + ' bars. Try ' + BEATS[m.beat].name + ', ' + m.bpm + ' BPM, ' + SCALES[m.scale].name + ' key, ' + TONES[m.tone].name + '.' : 'Add your words, then pick a mood.';
+    [...pats.children].forEach((b, i) => { b.textContent = i + 1 + (emptyPattern(state.patterns[i]) ? ' · empty' : ''); b.setAttribute('aria-selected', i === lyrPat); });
+    use.textContent = armed === 'lyrics' ? 'Tap again to replace' : 'Use now';
+    use.disabled = later.disabled = practice.disabled = record.disabled = !lyricBars.length;
   };
-  MOOD_SETS.forEach((m, k) => moods.appendChild(button('cap', m.name, 'mood-' + k, () => { state.mood = k; save(); paint(); })));
-  body.appendChild(tip); body.appendChild(use);
+  MOOD_SETS.forEach((m, k) => moods.appendChild(button('cap', m.name, 'mood-' + k, () => { state.mood = k; armed = ''; save(); paint(); })));
+  body.appendChild(tip); body.appendChild(pats);
+  const pair = make('div', 'pair'); pair.append(use, later); body.appendChild(pair);
   const two = row4('two');
   const ticks = button('cap', '', 'ticks', () => { state.ticks = !state.ticks; save(); ticksPaint(); });
   const ticksPaint = () => { ticks.textContent = state.ticks ? 'Syllable ticks on' : 'Syllable ticks off'; ticks.setAttribute('aria-selected', state.ticks); };
@@ -2320,7 +2427,7 @@ function choose(i, tile){
   buzz(8); pop(tile, 1.07, 150); paintSheet();
 }
 function openSheet(kind, keepTab){
-  $('sheet-body').classList.remove('studio-body');
+  $('sheet-body').classList.remove('studio-body'); armed = ''; delBeat = false;
   if (kind === 'bass' && !keepTab) bassTab = state.bass >= 100 ? toneGroup(TONES[state.bass - 100]) + 1 : 0;
   audio(); sheetKind = kind; sheetTiles = [];
   if (kind === 'tone' && !keepTab) toneTab = toneGroup(tone());   /* open on the tab holding the current sound */
@@ -2328,6 +2435,7 @@ function openSheet(kind, keepTab){
   $('sheet-hint').textContent = kind === 'help' ? '' : 'Tap to hear and choose';
   $('sheet-title').textContent = kind === 'kit' ? 'Drum kit' : kind === 'tone' ? 'Synth sound' : kind === 'bass' ? 'Bass sound' : 'How do I…?';
   if (kind === 'lyrics'){
+    const free = state.patterns.findIndex(emptyPattern); lyrPat = free < 0 ? state.pat : free;
     buildLyrics();
     const sh = $('sheet'); sh.hidden = false; requestAnimationFrame(() => sh.classList.add('open')); buzz(6);
     return;
